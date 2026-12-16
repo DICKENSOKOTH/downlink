@@ -20,6 +20,8 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 - Open folder action on the download-complete toast.
 - Per-job activity log counters, so parallel downloads no longer skip or repeat lines.
 - Activity log levels `[INFO]`, `[WARN]`, `[ERROR]`, `[OK]` and `[FAIL]`, colored by level in the interface.
+- Linux AppImage build, and a release workflow that builds the Windows installer and the Linux AppImage on GitHub.
+- `npm run clean`; every build script now cleans first so an old engine cannot be packaged.
 - `backend/requirements.txt` and `backend/requirements-dev.txt`.
 - `.env.example` and `docs/BUILDING.md`.
 - `docs/adr/0001-local-only-engine.md`, the threat model and decision for the local engine.
@@ -57,6 +59,7 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 
 ### Fixed
 
+- The packaged app looked for `downlink-backend.exe` on every system; it now uses the right engine file per platform.
 - Conversions and merges failed on machines without ffmpeg because it was not bundled; the packaged engine now includes it.
 - Uploaded cookies were never used by the packaged app: they were written to the app data folder but read from beside the executable.
 - The engine did not start with the packaged host setting `http://localhost:8080`; it now binds to `127.0.0.1` on the chosen port.
