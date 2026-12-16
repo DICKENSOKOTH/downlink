@@ -40,7 +40,8 @@ function getFreePort() {
 
 function getBackendConfig() {
   if (app.isPackaged) {
-    const exe = path.join(process.resourcesPath, "backend", "downlink-backend.exe");
+    const name = process.platform === "win32" ? "downlink-backend.exe" : "downlink-backend";
+    const exe = path.join(process.resourcesPath, "backend", name);
     return { cmd: exe, args: [], cwd: path.join(process.resourcesPath, "backend") };
   }
   const py = process.platform === "win32" ? "python" : "python3";
@@ -61,6 +62,8 @@ function startBackend() {
     env: {
       ...process.env,
       PYTHONUTF8: "1",
+      ELECTRON_RUN_AS_NODE: "1",
+      DOWNLINK_JS_RUNTIME: process.execPath,
       DOWNLINK_PORT: String(port),
       DOWNLINK_TOKEN: token,
       DOWNLINK_DOWNLOAD_DIR: DL_DIR,
