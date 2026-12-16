@@ -1,80 +1,106 @@
 # Downlink
 
-Download video, audio and files from YouTube, TikTok, Vimeo and more than 1000 other sites. Downlink is a desktop app: it runs on your own computer and saves files to `Downloads/Downlink`.
+Download video, audio and files from YouTube, TikTok, Vimeo and over a thousand other sites. Install it, paste a link, press Download. Everything runs on your own computer.
 
-## Features
-
-- Video in best, 4K, 1440p, 1080p and 720p. 4K and 1440p are saved as MKV; the rest as MP4.
-- Audio as MP3 (320k), FLAC, WAV, Opus, AAC or ALAC.
-- Playlists and albums go to their own folder, numbered by track.
-- Several links at once, separated by commas.
-- Link preview, live progress, activity log, download history with CSV and JSON export.
-- Files view with search, show in folder and delete.
-- YouTube cookies upload for age-restricted and private videos.
-- yt-dlp update button, desktop notifications, tray icon and automatic app updates.
+- **Nothing else to install.** ffmpeg and the YouTube JavaScript runtime are inside the app.
+- **Private by design.** No account, no cloud, no tracking. Files go straight to `Downloads/Downlink`.
+- **Windows and Linux.**
 
 ## Install
 
-Download the installer for your system from the releases page: `Downlink-Setup-<version>.exe` for Windows or `Downlink-<version>.AppImage` for Linux. Nothing else is needed: Python, ffmpeg and the JavaScript runtime that YouTube needs are all inside the app, and downloads work offline of any other service.
+Get the latest installer from the [Releases page](https://github.com/DICKENSOKOTH/downlink/releases/latest).
 
-## Run from source
+| System | File | Notes |
+|--------|------|-------|
+| Windows 10 and 11 | `Downlink-Setup-<version>.exe` | Run it and follow the steps. Windows may show "Windows protected your PC" because the installer is not code-signed yet: choose More info, then Run anyway. |
+| Linux (x64) | `Downlink-<version>.AppImage` | `chmod +x Downlink-*.AppImage`, then run it. On Fedora and other systems without FUSE 2, install `fuse-libs` or run it with `--appimage-extract-and-run`. |
 
-Requires Node.js 18 or newer and Python 3.10 or newer.
+Downlink updates itself: when a new version is out, a bar appears at the top with an Install button.
+
+## Use it
+
+1. Paste a link. Separate several links with commas to download them together.
+2. Choose Video or Audio, then a quality or a format.
+3. Press Download. Progress shows on the Download page, the Queue page and in the activity log.
+4. Open the Files page to see your downloads, show one in its folder, or delete it.
+
+## What it can do
+
+| | |
+|---|---|
+| **Video** | Best, 4K, 1440p, 1080p and 720p. 4K and 1440p are saved as MKV, the rest as MP4. |
+| **Audio** | MP3 (320k), FLAC, WAV, Opus, AAC and ALAC, converted with the bundled ffmpeg. |
+| **Playlists and albums** | Saved in their own folder, numbered by track. |
+| **Direct files** | PDFs, archives, images and other plain file links. |
+| **Preview** | Inspect a link first to see its title, uploader, length and thumbnail. |
+| **History** | Your recent downloads, exportable as CSV or JSON. |
+| **Notifications and tray** | Optional desktop notification when a download ends (bell button). Closing the window keeps Downlink in the tray. |
+| **Site support** | yt-dlp and ffmpeg ship inside the app. New releases bring yt-dlp updates when a site changes. |
+
+Downloads run in parallel, up to five at a time.
+
+## YouTube asks me to sign in
+
+Some videos, such as age-restricted or private ones, need a signed-in session.
+
+1. In your browser, install a cookies exporter such as "Get cookies.txt LOCALLY".
+2. Sign in to YouTube and export `cookies.txt`.
+3. Open Settings in Downlink and drop the file on the cookies box.
+
+The file is stored in your user profile with owner-only permissions and is never sent anywhere except to the site you download from. Uploading a new file replaces the old one. Cookies are a login: do not share the file.
+
+## Where things are stored
+
+| What | Where |
+|------|-------|
+| Downloads | `Downloads/Downlink` |
+| cookies.txt | `%APPDATA%\Downlink` on Windows, `~/.config/Downlink` on Linux |
+| History | Inside the app, on your computer only |
+
+## Privacy and security
+
+- The download engine listens on `127.0.0.1` only, on a random port, and rejects every request that lacks a secret token created at each launch. Other programs and web pages cannot control it.
+- Downlink contacts only the sites you download from and GitHub for app updates. The interface fonts load from Google Fonts and fall back to system fonts offline.
+- The reasoning is in [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md).
+
+## Troubleshooting
+
+| You see | Do this |
+|---------|---------|
+| YouTube requires authentication | Upload your cookies in Settings. |
+| Rate-limiting this IP | Wait a few minutes and try again. |
+| This video is private | Sign in with cookies from an account that can view it. |
+| The download engine did not start in time | Restart Downlink. If it keeps happening, check that security software is not blocking `downlink-backend`. |
+| A site stopped working | Install the latest Downlink release; it carries the newest yt-dlp. |
+
+## Build it yourself
+
+You need Node.js 18 or newer and Python 3.10 or newer.
 
 ```
 npm install
 pip install -r backend/requirements-dev.txt
-npm start
+npm start           # run from source
+npm test            # run the tests
+pip install pyinstaller
+npm run build:linux # or build:win on Windows
 ```
 
-## Test
+Installers are built on the platform they are for. Pushing a `v*` tag builds both on GitHub. The details are in [docs/BUILDING.md](docs/BUILDING.md).
+
+## How it is built
 
 ```
-npm test
+Electron window  ->  local engine (FastAPI)  ->  yt-dlp + ffmpeg
+ frontend/            backend/main.py            backend/downloader.py
 ```
 
-## Build the installer
+The window only shows the interface. The engine validates every request, owns all state and does the downloading. [DOCUMENTATION.md](DOCUMENTATION.md) covers the API, configuration and limits.
 
-See [docs/BUILDING.md](docs/BUILDING.md).
+## Responsible use
 
-## YouTube cookies
-
-Some videos need a signed-in session.
-
-1. Install the "Get cookies.txt LOCALLY" browser extension.
-2. Sign in to YouTube and export `cookies.txt`.
-3. Open Settings in Downlink and drop the file on the cookies box.
-
-The file is stored in your user profile (`%APPDATA%\Downlink` on Windows) with owner-only permissions. Uploading a new file replaces the old one.
-
-## Where things are stored
-
-| What | Location |
-|------|----------|
-| Downloads | `Downloads/Downlink` |
-| cookies.txt | `%APPDATA%\Downlink` on Windows, `~/Library/Application Support/Downlink` on macOS, `~/.config/Downlink` on Linux |
-| History | the app's local storage |
-
-## Privacy and security
-
-- The download engine listens on `127.0.0.1` only and rejects any request that lacks a per-launch token, so other programs and web pages cannot control it.
-- Downlink sends no data anywhere except to the sites you download from, the GitHub release feed for app updates, and Google Fonts for the interface fonts.
-- Details: [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md).
-
-## Troubleshooting
-
-| Message | Fix |
-|---------|-----|
-| YouTube requires authentication | Upload cookies in Settings. |
-| ffmpeg was not found | Reinstall Downlink, or install ffmpeg and restart. |
-| Rate-limiting this IP | Wait a few minutes and retry. |
-| The download engine did not start in time | Restart Downlink. If it persists, check that no security software blocks `downlink-backend.exe`. |
-
-## Documentation
-
-- [DOCUMENTATION.md](DOCUMENTATION.md): architecture, API and configuration.
-- [CHANGELOG.md](CHANGELOG.md): release history.
+Download only content you own, that is in the public domain, or that you have permission to save. Respect the terms of the sites you use and the copyright laws where you live.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Release history is in [CHANGELOG.md](CHANGELOG.md).
