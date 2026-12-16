@@ -9,7 +9,7 @@ Status: accepted
 - The engine rejects every HTTP and WebSocket request that lacks the cookie, using a constant-time comparison. It refuses to start without a token of at least 32 characters.
 - No CORS middleware is installed. The UI is served by the engine, so requests are same-origin.
 - The `/serve` and `/serve-job` endpoints, zip streaming and the Electron `will-download` handler are removed. Files are written straight to the downloads folder, and the UI reveals them in the file manager.
-- `cookies.txt` lives in the per-user data folder, is written with mode 0600, and is replaced atomically. The old backup copy is no longer kept.
+- `cookies.txt` lives in the per-user data folder, is written with mode 0600, and is replaced atomically. On Windows the mode has no effect; the folder under `%APPDATA%` is private to the user through its default access list. The old backup copy is no longer kept.
 
 ## Reason
 

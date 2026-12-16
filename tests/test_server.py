@@ -1,3 +1,4 @@
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -207,6 +208,7 @@ class TestCookies:
         assert client.post("/upload-cookies", content=content).status_code == status
         assert cookies_file.read_text() == before
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows ignores POSIX permission bits")
     def test_stores_the_file_readable_only_by_its_owner(self, client, cookies_file):
         client.post("/upload-cookies", content=NETSCAPE + YT_LINE)
         assert cookies_file.stat().st_mode & 0o077 == 0
