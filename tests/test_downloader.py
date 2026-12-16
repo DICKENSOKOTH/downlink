@@ -111,6 +111,17 @@ class TestEngineOptions:
         (tmp_path / "cookies.txt").write_text("# Netscape HTTP Cookie File\n")
         assert dl._engine_opts()["cookiefile"] == str(tmp_path / "cookies.txt")
 
+    def test_uses_the_supplied_javascript_runtime(self, monkeypatch):
+        monkeypatch.setattr(dl, "JS_RUNTIME", "/opt/app/Downlink")
+        assert dl._engine_opts()["js_runtimes"] == {"node": {"path": "/opt/app/Downlink"}}
+
+    def test_searches_for_node_when_no_runtime_is_supplied(self, monkeypatch):
+        monkeypatch.setattr(dl, "JS_RUNTIME", None)
+        assert dl._engine_opts()["js_runtimes"] == {"node": {}}
+
+    def test_never_downloads_solver_scripts_at_run_time(self):
+        assert "remote_components" not in dl._engine_opts()
+
     def test_audio_options_use_the_requested_codec(self):
         opts = dl.build_audio_opts("flac", None)
         assert opts["postprocessors"][0]["preferredcodec"] == "flac"
@@ -121,6 +132,34 @@ class TestEngineOptions:
     @pytest.mark.parametrize("quality,container", [("4k", "mkv"), ("1440p", "mkv"), ("1080p", "mp4"), ("best", "mp4")])
     def test_picks_the_container_for_each_quality(self, quality, container):
         assert dl.build_video_opts(quality, None)["merge_output_format"] == container
+
+
+class TestFfmpegLookup:
+    def test_prefers_the_bundled_binary_over_path(self, monkeypatch):
+        import imageio_ffmpeg
+
+        monkeypatch.setattr(dl.shutil, "which", lambda name: pytest.fail("PATH must not be searched"))
+        assert dl._find_ffmpeg() == imageio_ffmpeg.get_ffmpeg_exe()
+
+    def test_falls_back_to_path_when_the_bundled_binary_is_missing(self, monkeypatch):
+        import imageio_ffmpeg
+
+        def missing():
+            raise RuntimeError("no binary")
+
+        monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", missing)
+        monkeypatch.setattr(dl.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+        assert dl._find_ffmpeg() == "/usr/bin/ffmpeg"
+
+    def test_reports_none_when_no_ffmpeg_exists_anywhere(self, monkeypatch):
+        import imageio_ffmpeg
+
+        def missing():
+            raise RuntimeError("no binary")
+
+        monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", missing)
+        monkeypatch.setattr(dl.shutil, "which", lambda name: None)
+        assert dl._find_ffmpeg() is None
 
 
 class TestFriendlyErrors:
