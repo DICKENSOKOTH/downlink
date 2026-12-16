@@ -1,68 +1,61 @@
-"""
-main.py — Fetchr Production Server
+"""Fetchr server: streaming downloads for single files, job-based downloads for playlists."""
 
-Streaming pipeline (single files):
-  yt-dlp Python API → CDN URL + real title
-  → ffmpeg (conversion/merge) OR requests (direct proxy)
-  → StreamingResponse → browser → device Downloads folder
-  Zero disk writes.
-
-Job pipeline (playlists/albums):
-  yt-dlp downloads to server → /waiting page polls → /serve-job streams + deletes
-"""
-
+import asyncio
+import io
+import json
+import logging
 import os
 import re
-import io
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
 import uuid
 import zipfile
-import asyncio
-import time
-import subprocess
-import shutil
-import sys
-import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Optional
+from contextlib import asynccontextmanager
+from typing import Dict, Iterator, List, Literal, Optional
 
-import yt_dlp
 import requests as req_lib
-
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
+import yt_dlp
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse, HTMLResponse
 from pydantic import BaseModel
 
 try:
     from backend.downloader import (
-    download, preview_url, get_storage_info, DOWNLOAD_DIR,
-    _youtube_clients, _make_ea, _has_cookies, _cookies_path,
-)
-except:
+        DOWNLOAD_DIR, PROXY, _cookies_path, _has_cookies, _make_ea,
+        _youtube_clients, download, get_storage_info, preview_url,
+    )
+except ImportError:
     from downloader import (
-    download, preview_url, get_storage_info, DOWNLOAD_DIR,
-    _youtube_clients, _make_ea, _has_cookies, _cookies_path,
-)
-#App
-app = FastAPI(title="Fetchr", version="1.0.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+        DOWNLOAD_DIR, PROXY, _cookies_path, _has_cookies, _make_ea,
+        _youtube_clients, download, get_storage_info, preview_url,
+    )
 
-executor    = ThreadPoolExecutor(max_workers=10)
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+log = logging.getLogger("fetchr")
+
+Mode        = Literal["video", "audio"]
+Quality     = Literal["best", "4k", "1440p", "1080p", "720p"]
+AudioFmt    = Literal["mp3", "flac", "wav", "opus", "aac", "alac"]
+StreamAudio = Literal["mp3", "flac", "wav", "opus", "aac", "m4a", "alac"]
+
+RATE_LIMIT    = 50
+RATE_WINDOW   = 3600
+JOB_TTL       = 3600
+CHUNK_SIZE    = 65536
+MAX_WORKERS   = 10
+BASE_DIR      = os.path.dirname(os.path.abspath(__file__))
+DOWNLOAD_ROOT = os.path.abspath(DOWNLOAD_DIR)
+
+executor    = ThreadPoolExecutor(max_workers=MAX_WORKERS)
 jobs:       Dict[str, dict] = {}
 scheduled:  Dict[str, dict] = {}
 rate_store: Dict[str, list] = {}
 
-RATE_LIMIT  = 50
-RATE_WINDOW = 3600
-BASE_DIR    = os.path.dirname(os.path.abspath(__file__))
-
-# MIME types for response headers
 MIME = {
     "mp3": "audio/mpeg",   "flac": "audio/flac",   "wav": "audio/wav",
     "opus": "audio/ogg",   "aac": "audio/aac",      "m4a": "audio/mp4",
@@ -70,7 +63,6 @@ MIME = {
     "webm": "video/webm",
 }
 
-# ffmpeg output args for each audio format
 AUDIO_CODEC = {
     "mp3":  ["-f", "mp3",  "-ab", "320k", "-vn"],
     "flac": ["-f", "flac", "-vn"],
@@ -80,6 +72,24 @@ AUDIO_CODEC = {
     "m4a":  ["-f", "ipod", "-vn"],
     "alac": ["-f", "ipod", "-acodec", "alac", "-vn"],
 }
+
+QUALITY_HEIGHT = {"best": None, "4k": 2160, "1440p": 1440, "1080p": 1080, "720p": 720}
+
+PAGE_STYLE = (
+    "background:#0c0c0e;color:#f0f0f5;font-family:sans-serif;"
+    "display:flex;align-items:center;justify-content:center;height:100vh;margin:0"
+)
+
+
+class DownloadRequest(BaseModel):
+    url:       str
+    mode:      Mode     = "video"
+    quality:   Quality  = "best"
+    audio_fmt: AudioFmt = "mp3"
+
+
+class ScheduleRequest(DownloadRequest):
+    run_at: float
 
 
 def check_rate_limit(ip: str) -> bool:
@@ -92,8 +102,8 @@ def check_rate_limit(ip: str) -> bool:
     return True
 
 
-def clean_old_jobs():
-    cutoff = time.time() - 3600
+def clean_old_jobs() -> None:
+    cutoff = time.time() - JOB_TTL
     for jid in [k for k, v in list(jobs.items()) if v.get("created_at", 0) < cutoff]:
         del jobs[jid]
 
@@ -103,76 +113,104 @@ def safe_name(s: str, n: int = 100) -> str:
 
 
 def esc_html(s: str) -> str:
-    return str(s).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-#Frontend path
-_local  = os.path.join(BASE_DIR, "frontend")
-_parent = os.path.join(BASE_DIR, "..", "frontend")
-FRONTEND_DIR = os.path.abspath(_local if os.path.exists(_local) else _parent)
-print(f"Frontend  : {FRONTEND_DIR}")
-print(f"Downloads : {DOWNLOAD_DIR}")
+def is_job_id(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
-#ffmpeg discovery 
+def message_page(message: str, status_code: int, title: Optional[str] = None) -> HTMLResponse:
+    heading = f"<p style='font-size:16px;margin-bottom:8px;color:#ff4f4f'>{esc_html(title)}</p>" if title else ""
+    body = f"<body style='{PAGE_STYLE}'><div>{heading}<p style='opacity:.7;font-size:13px'>{esc_html(message)}</p></div></body>"
+    return HTMLResponse(body, status_code=status_code)
+
+
+def resolve_download_path(rel: str) -> Optional[str]:
+    full = os.path.abspath(os.path.join(DOWNLOAD_ROOT, os.path.normpath(rel)))
+    try:
+        inside = os.path.commonpath([DOWNLOAD_ROOT, full]) == DOWNLOAD_ROOT
+    except ValueError:
+        return None
+    return full if inside else None
+
+
+def remove_with_empty_parent(path: str) -> None:
+    try:
+        os.remove(path)
+        parent = os.path.dirname(path)
+        if parent != DOWNLOAD_ROOT and not os.listdir(parent):
+            os.rmdir(parent)
+    except OSError as exc:
+        log.warning("[WARN] cleanup failed: path=%s error=%s", path, exc)
+
+
+def iter_file_then_delete(path: str) -> Iterator[bytes]:
+    try:
+        with open(path, "rb") as f:
+            while chunk := f.read(CHUNK_SIZE):
+                yield chunk
+    finally:
+        remove_with_empty_parent(path)
+
+
+def header_args(headers: dict) -> List[str]:
+    return [arg for k, v in headers.items() for arg in ("-headers", f"{k}: {v}\r\n")]
+
+
+def ffmpeg_stream(cmd: List[str], label: str) -> Iterator[bytes]:
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        while chunk := proc.stdout.read(CHUNK_SIZE):
+            yield chunk
+        err = proc.stderr.read()
+        if proc.wait() and err:
+            log.error("[ERROR] ffmpeg %s failed: %s", label, err.decode(errors="replace"))
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 def _find_ffmpeg() -> Optional[str]:
-    """
-    Find ffmpeg binary.
-    1. System PATH (Render/Ubuntu usually has it if apt-installed)
-    2. imageio-ffmpeg portable static binary (fallback, no apt needed)
-    """
     found = shutil.which("ffmpeg")
     if found:
         return found
     try:
-        import imageio_ffmpeg          # type: ignore
+        import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
+    except (ImportError, RuntimeError) as exc:
+        log.warning("[WARN] ffmpeg not found: error=%s", exc)
         return None
 
 
-#yt-dlp stream info extraction (Python API, no subprocess) 
-def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> dict:
-    """
-    Use the yt-dlp Python API to extract direct CDN URL(s) and the real title.
-    No subprocess. No PATH dependency. No disk writes.
+def _frontend_dir() -> str:
+    local  = os.path.join(BASE_DIR, "frontend")
+    parent = os.path.join(BASE_DIR, "..", "frontend")
+    return os.path.abspath(local if os.path.exists(local) else parent)
 
-    Returns one of:
-      { title, source_url, [audio_url], headers, [audio_headers],
-        native_ext, target_ext, needs_ffmpeg, needs_merge }
-    OR
-      { error: str }
-    """
-    proxy = os.environ.get("FETCHR_PROXY")
 
-    # Use BASE_DIR (same folder as main.py) to find cookies.txt reliably on Render.
-    # _has_cookies() from downloader uses downloader.py __file__ which is the same
-    # folder, but being explicit here avoids any path ambiguity on the server.
-    cookies_file = os.path.join(BASE_DIR, "cookies.txt")
-    has_cookies  = os.path.isfile(cookies_file) and os.path.getsize(cookies_file) > 0
-    print(f"[stream] cookies: {has_cookies} @ {cookies_file}", flush=True)
+FRONTEND_DIR = _frontend_dir()
+log.info("[INFO] paths resolved: frontend=%s downloads=%s", FRONTEND_DIR, DOWNLOAD_DIR)
 
+
+def _stream_format(mode: str, quality: str) -> str:
     if mode == "audio":
-        fmt = "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
-    else:
-        h_map = {"best": None, "4k": 2160, "1440p": 1440, "1080p": 1080, "720p": 720}
-        h     = h_map.get(quality)
-        if h:
-            fmt = (f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]"
-                   f"/bestvideo[height<={h}]+bestaudio/best[height<={h}]")
-        else:
-            fmt = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+        return "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best"
+    h = QUALITY_HEIGHT.get(quality)
+    if h:
+        return (f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]"
+                f"/bestvideo[height<={h}]+bestaudio/best[height<={h}]")
+    return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
 
-    # tv_embedded bypasses YouTube bot detection on datacenter IPs and is first
-    # in the list regardless of cookies. Web-based clients are tried as fallbacks.
-    if "youtu" in url.lower():
-        clients = (
-            ["tv_embedded", "web", "web_creator", "mweb"]
-            if has_cookies else
-            ["tv_embedded", "web_creator", "android", "ios"]
-        )
-    else:
-        clients = [None]
+
+def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> dict:
+    """Extract direct CDN URLs and the real title with the yt-dlp API, or return {"error": str}."""
+    fmt     = _stream_format(mode, quality)
+    clients = _youtube_clients() if "youtu" in url.lower() else [None]
 
     last_err = "Could not extract stream info"
 
@@ -188,10 +226,10 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
             }
             if ea:
                 opts["extractor_args"] = ea
-            if has_cookies:
-                opts["cookiefile"] = cookies_file
-            if proxy:
-                opts["proxy"] = proxy
+            if _has_cookies():
+                opts["cookiefile"] = _cookies_path()
+            if PROXY:
+                opts["proxy"] = PROXY
 
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -200,7 +238,6 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
                 last_err = "yt-dlp returned no info"
                 continue
 
-            # If yt-dlp returned a playlist despite noplaylist=True, take first entry
             if info.get("_type") == "playlist" or info.get("entries"):
                 entries = list(info.get("entries") or [])
                 if entries and entries[0]:
@@ -209,12 +246,10 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
                     last_err = "No entries in playlist"
                     continue
 
-            title = info.get("title") or "download"
+            title       = info.get("title") or "download"
             all_formats = info.get("formats") or []
 
-            #Audio mode ─
             if mode == "audio":
-                # Audio-only streams (no video codec)
                 audio_only = sorted(
                     [f for f in all_formats
                      if f.get("acodec") not in (None, "none", "")
@@ -224,7 +259,7 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
                     reverse=True,
                 )
 
-                # Fallback: top-level URL (combined stream, ffmpeg will strip video)
+                # combined stream: ffmpeg strips the video
                 if not audio_only and info.get("url"):
                     audio_only = [{
                         "url":          info["url"],
@@ -239,12 +274,10 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
                 best       = audio_only[0]
                 native_ext = best.get("ext") or "m4a"
 
-                # Formats that need ffmpeg conversion (not natively available from YouTube)
                 needs_conv = audio_fmt in {"mp3", "flac", "wav", "alac"}
                 if needs_conv:
                     target_ext = audio_fmt if audio_fmt != "alac" else "m4a"
                 else:
-                    # m4a, aac, opus — serve the native stream as-is
                     target_ext = native_ext
 
                 return {
@@ -257,105 +290,65 @@ def _extract_stream_info(url: str, mode: str, quality: str, audio_fmt: str) -> d
                     "needs_merge":  False,
                 }
 
-            #Video mode 
-            else:
-                # Check if yt-dlp selected separate video+audio streams (needs merging)
-                req_fmts = info.get("requested_formats") or []
+            req_fmts = info.get("requested_formats") or []
 
-                if len(req_fmts) >= 2:
-                    # Two streams: merge via ffmpeg
-                    v_fmt = next(
-                        (f for f in req_fmts if f.get("vcodec") not in (None, "none", "")), None
-                    )
-                    a_fmt = next(
-                        (f for f in req_fmts
-                         if f.get("acodec") not in (None, "none", "")
-                         and f.get("vcodec") in (None, "none", "")), None
-                    )
-                    if v_fmt and a_fmt and v_fmt.get("url") and a_fmt.get("url"):
-                        container = "mkv" if quality in ("4k", "1440p") else "mp4"
-                        return {
-                            "title":         title,
-                            "source_url":    v_fmt["url"],       # video stream
-                            "audio_url":     a_fmt["url"],       # audio stream
-                            "headers":       v_fmt.get("http_headers") or {},
-                            "audio_headers": a_fmt.get("http_headers") or {},
-                            "native_ext":    container,
-                            "target_ext":    container,
-                            "needs_ffmpeg":  True,
-                            "needs_merge":   True,
-                        }
+            if len(req_fmts) >= 2:
+                v_fmt = next(
+                    (f for f in req_fmts if f.get("vcodec") not in (None, "none", "")), None
+                )
+                a_fmt = next(
+                    (f for f in req_fmts
+                     if f.get("acodec") not in (None, "none", "")
+                     and f.get("vcodec") in (None, "none", "")), None
+                )
+                if v_fmt and a_fmt and v_fmt.get("url") and a_fmt.get("url"):
+                    container = "mkv" if quality in ("4k", "1440p") else "mp4"
+                    return {
+                        "title":         title,
+                        "source_url":    v_fmt["url"],
+                        "audio_url":     a_fmt["url"],
+                        "headers":       v_fmt.get("http_headers") or {},
+                        "audio_headers": a_fmt.get("http_headers") or {},
+                        "native_ext":    container,
+                        "target_ext":    container,
+                        "needs_ffmpeg":  True,
+                        "needs_merge":   True,
+                    }
 
-                # Pre-merged or single stream
-                # Check req_fmts first, then top-level url
-                source_url = None
-                ext        = "mp4"
-                headers    = {}
+            source_url = None
+            ext        = "mp4"
+            headers    = {}
 
-                if req_fmts:
-                    source_url = req_fmts[0].get("url")
-                    ext        = req_fmts[0].get("ext") or "mp4"
-                    headers    = req_fmts[0].get("http_headers") or {}
+            if req_fmts:
+                source_url = req_fmts[0].get("url")
+                ext        = req_fmts[0].get("ext") or "mp4"
+                headers    = req_fmts[0].get("http_headers") or {}
 
-                if not source_url:
-                    source_url = info.get("url") or ""
-                    ext        = info.get("ext") or "mp4"
-                    headers    = info.get("http_headers") or {}
+            if not source_url:
+                source_url = info.get("url") or ""
+                ext        = info.get("ext") or "mp4"
+                headers    = info.get("http_headers") or {}
 
-                if not source_url:
-                    last_err = "No video URL found"
-                    continue
+            if not source_url:
+                last_err = "No video URL found"
+                continue
 
-                return {
-                    "title":        title,
-                    "source_url":   source_url,
-                    "headers":      headers,
-                    "native_ext":   ext,
-                    "target_ext":   ext,
-                    "needs_ffmpeg": False,
-                    "needs_merge":  False,
-                }
+            return {
+                "title":        title,
+                "source_url":   source_url,
+                "headers":      headers,
+                "native_ext":   ext,
+                "target_ext":   ext,
+                "needs_ffmpeg": False,
+                "needs_merge":  False,
+            }
 
         except Exception as exc:
             last_err = str(exc)
             if client is None:
                 break
-            continue
 
     return {"error": last_err}
-
-
-#Background tasks 
-@app.on_event("startup")
-async def startup():
-    asyncio.create_task(scheduler_loop())
-    asyncio.create_task(auto_update_loop())
-
-
-async def scheduler_loop():
-    while True:
-        await asyncio.sleep(30)
-        now = time.time()
-        for jid, sched in list(scheduled.items()):
-            if sched["run_at"] <= now:
-                del scheduled[jid]
-                job_id = str(uuid.uuid4())
-                jobs[job_id] = {
-                    "status": "queued", "title": sched["url"], "percent": 0,
-                    "message": "Queued (scheduled)", "created_at": time.time(),
-                    "url": sched["url"], "mode": sched["mode"],
-                    "speed": 0, "track_info": "", "files": [],
-                }
-                asyncio.get_event_loop().run_in_executor(
-                    executor, _run_download,
-                    job_id, sched["url"], sched["mode"], sched["quality"], sched["audio_fmt"]
-                )
-
-
-async def auto_update_loop():
-    while True:
-        await asyncio.sleep(86400)
-        _do_ytdlp_update()
 
 
 def _do_ytdlp_update() -> dict:
@@ -364,28 +357,59 @@ def _do_ytdlp_update() -> dict:
             [sys.executable, "-m", "pip", "install", "yt-dlp[default]", "--upgrade", "--quiet"],
             capture_output=True, text=True, timeout=120,
         )
-        return {"status": "ok" if r.returncode == 0 else "error",
-                "message": "Updated" if r.returncode == 0 else r.stderr.strip()}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.error("[ERROR] yt-dlp update failed: error=%s", exc)
+        return {"status": "error", "message": str(exc)}
+    if r.returncode != 0:
+        log.error("[ERROR] yt-dlp update failed: returncode=%s", r.returncode)
+        return {"status": "error", "message": r.stderr.strip()}
+    log.info("[INFO] yt-dlp updated")
+    return {"status": "ok", "message": "Updated"}
 
 
-#Models
-class DownloadRequest(BaseModel):
-    url:       str
-    mode:      str = "video"
-    quality:   str = "best"
-    audio_fmt: str = "mp3"
-
-class ScheduleRequest(BaseModel):
-    url:       str
-    mode:      str = "video"
-    quality:   str = "best"
-    audio_fmt: str = "mp3"
-    run_at:    float
+def _enqueue_job(url: str, mode: str, quality: str, audio_fmt: str, message: str = "Queued") -> str:
+    job_id = str(uuid.uuid4())
+    jobs[job_id] = {
+        "status": "queued", "title": url, "percent": 0,
+        "message": message, "created_at": time.time(),
+        "url": url, "mode": mode, "speed": 0, "track_info": "", "files": [],
+    }
+    asyncio.get_running_loop().run_in_executor(
+        executor, _run_download, job_id, url, mode, quality, audio_fmt
+    )
+    return job_id
 
 
-#Routes
+async def scheduler_loop() -> None:
+    while True:
+        await asyncio.sleep(30)
+        now = time.time()
+        for sched_id, sched in list(scheduled.items()):
+            if sched["run_at"] <= now:
+                del scheduled[sched_id]
+                job_id = _enqueue_job(
+                    sched["url"], sched["mode"], sched["quality"], sched["audio_fmt"],
+                    message="Queued (scheduled)",
+                )
+                log.info("[INFO] scheduled job started: sched_id=%s job_id=%s", sched_id, job_id)
+
+
+async def auto_update_loop() -> None:
+    while True:
+        await asyncio.sleep(86400)
+        await asyncio.get_running_loop().run_in_executor(executor, _do_ytdlp_update)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    tasks = [asyncio.create_task(scheduler_loop()), asyncio.create_task(auto_update_loop())]
+    yield
+    for task in tasks:
+        task.cancel()
+
+
+app = FastAPI(title="Fetchr", version="1.0.0", lifespan=lifespan)
+
 
 @app.get("/health")
 def health():
@@ -396,21 +420,11 @@ def health():
 async def stream_download(
     request:   Request,
     url:       str,
-    mode:      str = "audio",
-    quality:   str = "best",
-    audio_fmt: str = "mp3",
+    mode:      Mode        = "audio",
+    quality:   Quality     = "best",
+    audio_fmt: StreamAudio = "mp3",
 ):
-    """
-    Zero-storage streaming download.
-
-    For single audio/video:
-      1. yt-dlp Python API extracts real CDN URL + real title (no subprocess)
-      2a. Audio needing conversion: ffmpeg -i CDN_URL -f mp3 pipe:1 → StreamingResponse
-      2b. Audio native / video pre-merged: requests proxies CDN → StreamingResponse
-      2c. Video needing merge: ffmpeg -i video_url -i audio_url -f mp4 pipe:1 → StreamingResponse
-      3. Browser saves file with correct title and format to device Downloads folder
-      4. Nothing written to server disk
-    """
+    """Stream a single audio or video file to the browser through ffmpeg or a proxy, with no disk writes."""
     ip = request.client.host
     if not check_rate_limit(ip):
         raise HTTPException(status_code=429, detail="Rate limit reached.")
@@ -418,25 +432,13 @@ async def stream_download(
     if not url.startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="Invalid URL.")
 
-    mode      = mode      if mode      in {"video","audio"}                              else "audio"
-    quality   = quality   if quality   in {"best","4k","1440p","1080p","720p"}           else "best"
-    audio_fmt = audio_fmt if audio_fmt in {"mp3","flac","wav","opus","aac","m4a","alac"} else "mp3"
-
-    # Extract CDN URL + title using yt-dlp Python API in thread pool
-    loop = asyncio.get_event_loop()
-    info = await loop.run_in_executor(
+    info = await asyncio.get_running_loop().run_in_executor(
         executor,
         lambda: _extract_stream_info(url, mode, quality, audio_fmt),
     )
 
     if info.get("error"):
-        return HTMLResponse(
-            "<body style='background:#0c0c0e;color:#ff4f4f;font-family:sans-serif;"
-            "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
-            f"<div><p style='font-size:16px;margin-bottom:8px'>Download error</p>"
-            f"<p style='opacity:.6;font-size:13px'>{esc_html(info['error'])}</p></div></body>",
-            status_code=400,
-        )
+        return message_page(info["error"], 400, title="Download error")
 
     title        = info.get("title", "download")
     source_url   = info["source_url"]
@@ -445,7 +447,6 @@ async def stream_download(
     needs_merge  = info.get("needs_merge", False)
     cdn_headers  = info.get("headers") or {}
 
-    # Real filename with real title and chosen format
     filename     = f"{safe_name(title)}.{target_ext}"
     encoded_name = urllib.parse.quote(filename)
     mime         = MIME.get(target_ext, "application/octet-stream")
@@ -458,130 +459,63 @@ async def stream_download(
 
     ffmpeg = _find_ffmpeg()
 
-    #Path A: Video merge (two separate streams → one file) 
     if needs_merge and ffmpeg:
-        audio_url     = info.get("audio_url", "")
-        audio_headers = info.get("audio_headers") or {}
-
-        # Build header args for both inputs
-        def _hdr_args(h: dict) -> list:
-            args = []
-            for k, v in h.items():
-                args += ["-headers", f"{k}: {v}\r\n"]
-            return args
-
-        container  = target_ext
-        vcodec     = "copy"
-        acodec     = "aac" if container == "mp4" else "copy"
-        fmt_args   = ["-f", container]
-
+        acodec = "aac" if target_ext == "mp4" else "copy"
         cmd = (
             [ffmpeg, "-loglevel", "error"]
-            + _hdr_args(cdn_headers)   + ["-i", source_url]
-            + _hdr_args(audio_headers) + ["-i", audio_url]
-            + ["-c:v", vcodec, "-c:a", acodec]
-            + fmt_args + ["pipe:1", "-y"]
+            + header_args(cdn_headers) + ["-i", source_url]
+            + header_args(info.get("audio_headers") or {}) + ["-i", info.get("audio_url", "")]
+            + ["-c:v", "copy", "-c:a", acodec]
+            + ["-f", target_ext, "pipe:1", "-y"]
         )
+        return StreamingResponse(ffmpeg_stream(cmd, "merge"), media_type=mime, headers=resp_headers)
 
-        def merge_stream():
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                while True:
-                    chunk = proc.stdout.read(65536)
-                    if not chunk:
-                        break
-                    yield chunk
-                err = proc.stderr.read()
-                if proc.returncode and err:
-                    print(f"[ffmpeg merge] {err.decode(errors='replace')}", flush=True)
-            finally:
-                try:
-                    proc.kill(); proc.wait(timeout=5)
-                except Exception:
-                    pass
-
-        return StreamingResponse(merge_stream(), media_type=mime, headers=resp_headers)
-
-    #Path B: Audio conversion via ffmpeg 
     if needs_ffmpeg and ffmpeg:
-        codec_args  = AUDIO_CODEC.get(audio_fmt, AUDIO_CODEC["mp3"])
-
-        # Pass CDN headers to ffmpeg so YouTube doesn't reject the request
-        header_args = []
-        for k, v in cdn_headers.items():
-            header_args += ["-headers", f"{k}: {v}\r\n"]
-
         cmd = (
             [ffmpeg, "-loglevel", "error"]
-            + header_args
+            + header_args(cdn_headers)
             + ["-i", source_url]
-            + codec_args
+            + AUDIO_CODEC.get(audio_fmt, AUDIO_CODEC["mp3"])
             + ["pipe:1", "-y"]
         )
+        return StreamingResponse(ffmpeg_stream(cmd, "audio"), media_type=mime, headers=resp_headers)
 
-        def audio_conv_stream():
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                while True:
-                    chunk = proc.stdout.read(65536)
-                    if not chunk:
-                        break
-                    yield chunk
-                err = proc.stderr.read()
-                if proc.returncode and err:
-                    print(f"[ffmpeg audio] {err.decode(errors='replace')}", flush=True)
-            finally:
-                try:
-                    proc.kill(); proc.wait(timeout=5)
-                except Exception:
-                    pass
-
-        return StreamingResponse(audio_conv_stream(), media_type=mime, headers=resp_headers)
-
-    #Path C: Direct proxy (native format, no conversion needed) 
-    # Also used as fallback when ffmpeg is missing
     if needs_ffmpeg and not ffmpeg:
-        # ffmpeg not available — serve native format instead of 0 bytes
         native_ext   = info.get("native_ext", target_ext)
-        filename     = f"{safe_name(title)}.{native_ext}"
-        encoded_name = urllib.parse.quote(filename)
+        encoded_name = urllib.parse.quote(f"{safe_name(title)}.{native_ext}")
         mime         = MIME.get(native_ext, "application/octet-stream")
         resp_headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_name}"
-        print("[warn] ffmpeg unavailable — serving native format", flush=True)
+        log.warning("[WARN] ffmpeg unavailable, serving native format: ext=%s", native_ext)
 
-    proxy   = os.environ.get("FETCHR_PROXY")
-    proxies = {"http": proxy, "https": proxy} if proxy else None
-
+    proxies  = {"http": PROXY, "https": PROXY} if PROXY else None
     req_hdrs = {
         "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept":          "*/*",
         "Accept-Encoding": "identity",
-        "Range":           "bytes=0-",  # Some CDNs require explicit range
+        "Range":           "bytes=0-",
+        **cdn_headers,
     }
-    req_hdrs.update(cdn_headers)
 
-    def proxy_stream():
+    def proxy_stream() -> Iterator[bytes]:
         try:
-            r = req_lib.get(
-                source_url, stream=True,
-                headers=req_hdrs, timeout=180, proxies=proxies,
-            )
+            r = req_lib.get(source_url, stream=True, headers=req_hdrs, timeout=180, proxies=proxies)
             r.raise_for_status()
-            for chunk in r.iter_content(chunk_size=65536):
+            for chunk in r.iter_content(chunk_size=CHUNK_SIZE):
                 if chunk:
                     yield chunk
-        except Exception as exc:
-            print(f"[proxy_stream] {exc}", flush=True)
+        except req_lib.RequestException as exc:
+            log.error("[ERROR] proxy stream failed: error=%s", exc)
 
     return StreamingResponse(proxy_stream(), media_type=mime, headers=resp_headers)
 
 
 @app.get("/waiting/{job_id}")
 def waiting_page(job_id: str):
-    """Self-polling waiting page for playlist/album downloads."""
+    if not is_job_id(job_id):
+        return message_page("Invalid job id.", 400)
     html = f"""<!DOCTYPE html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Preparing download…</title>
+<title>Preparing download...</title>
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0c0c0e;
@@ -601,7 +535,7 @@ p{{font-size:13px;opacity:.55;line-height:1.5}}
 </style></head>
 <body><div class="card">
 <div class="sp" id="sp"></div>
-<h2 id="msg">Preparing your download…</h2>
+<h2 id="msg">Preparing your download...</h2>
 <p id="sub">Processing on server. File will save to your device automatically.</p>
 <div class="bw" id="bw" style="display:none"><div class="bar" id="bar"></div></div>
 <p class="pct" id="pct"></p><p class="trk" id="trk"></p>
@@ -620,7 +554,7 @@ async function check(){{
     const j=await r.json();
     if(j.status==='done'){{
       sp.style.display='none';msg.className='done';
-      msg.textContent='Saving to your device…';
+      msg.textContent='Saving to your device...';
       sub.textContent='Check your downloads. You can close this tab.';
       bw.style.display='none';pct.textContent='';trk.textContent='';
       window.location.href='/serve-job/'+JOB;
@@ -645,122 +579,60 @@ def serve_job(job_id: str):
     """Stream completed job files to the browser and delete them from the server."""
     job = jobs.get(job_id)
     if not job or job.get("status") != "done":
-        return HTMLResponse(
-            "<body style='background:#0c0c0e;color:#f0f0f5;font-family:sans-serif;"
-            "display:flex;align-items:center;justify-content:center;height:100vh'>"
-            "<p>File not available — it may have already been downloaded.</p></body>",
-            status_code=404,
-        )
+        return message_page("File not available. It may have already been downloaded.", 404)
 
-    files     = job.get("files") or []
-    abs_paths = []
-    for rel in files:
-        full = os.path.abspath(os.path.join(DOWNLOAD_DIR, os.path.normpath(rel)))
-        if full.startswith(os.path.abspath(DOWNLOAD_DIR)) and os.path.exists(full):
-            abs_paths.append(full)
+    resolved  = (resolve_download_path(rel) for rel in job.get("files") or [])
+    abs_paths = [p for p in resolved if p and os.path.exists(p)]
 
     if not abs_paths:
-        return HTMLResponse(
-            "<body style='background:#0c0c0e;color:#f0f0f5;font-family:sans-serif;"
-            "display:flex;align-items:center;justify-content:center;height:100vh'>"
-            "<p>File not found — may have already been downloaded.</p></body>",
-            status_code=404,
-        )
+        return message_page("File not found. It may have already been downloaded.", 404)
 
-    # Single file — stream directly
     if len(abs_paths) == 1:
         path = abs_paths[0]
-        ext  = path.rsplit(".", 1)[-1].lower() if "." in path else ""
-        enc  = urllib.parse.quote(os.path.basename(path))
+        return file_response(path)
 
-        def it():
-            try:
-                with open(path, "rb") as f:
-                    while True:
-                        chunk = f.read(65536)
-                        if not chunk:
-                            break
-                        yield chunk
-            finally:
-                try:
-                    os.remove(path)
-                    parent = os.path.dirname(path)
-                    if parent != DOWNLOAD_DIR and os.path.isdir(parent) and not os.listdir(parent):
-                        os.rmdir(parent)
-                except Exception:
-                    pass
-
-        return StreamingResponse(it(), media_type=MIME.get(ext, "application/octet-stream"), headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{enc}",
-            "Content-Length":      str(os.path.getsize(path)),
-        })
-
-    # Multiple files — zip and stream
     zname = safe_name(job.get("title") or "fetchr-download") + ".zip"
 
-    def zit():
+    def zip_stream() -> Iterator[bytes]:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for p in abs_paths:
                 zf.write(p, os.path.basename(p))
         buf.seek(0)
         try:
-            while True:
-                chunk = buf.read(65536)
-                if not chunk:
-                    break
+            while chunk := buf.read(CHUNK_SIZE):
                 yield chunk
         finally:
             for p in abs_paths:
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
-            try:
-                parent = os.path.dirname(abs_paths[0])
-                if parent != DOWNLOAD_DIR and os.path.isdir(parent) and not os.listdir(parent):
-                    os.rmdir(parent)
-            except Exception:
-                pass
+                remove_with_empty_parent(p)
 
-    return StreamingResponse(zit(), media_type="application/zip", headers={
+    return StreamingResponse(zip_stream(), media_type="application/zip", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(zname)}"
     })
 
 
+def file_response(path: str) -> StreamingResponse:
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+    enc = urllib.parse.quote(os.path.basename(path))
+    return StreamingResponse(
+        iter_file_then_delete(path),
+        media_type=MIME.get(ext, "application/octet-stream"),
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{enc}",
+            "Content-Length":      str(os.path.getsize(path)),
+        },
+    )
+
+
 @app.get("/serve/{filepath:path}")
 def serve_file(filepath: str):
-    """Manual Save link in the Files tab."""
-    safe = os.path.normpath(filepath)
-    full = os.path.abspath(os.path.join(DOWNLOAD_DIR, safe))
-    if not full.startswith(os.path.abspath(DOWNLOAD_DIR)):
+    """Serve a file for the Save link in the Files tab, then delete it."""
+    full = resolve_download_path(filepath)
+    if full is None:
         raise HTTPException(status_code=400, detail="Invalid path.")
     if not os.path.exists(full):
         raise HTTPException(status_code=404, detail="File not found.")
-    ext = full.rsplit(".", 1)[-1].lower() if "." in full else ""
-    enc = urllib.parse.quote(os.path.basename(full))
-
-    def it():
-        try:
-            with open(full, "rb") as f:
-                while True:
-                    chunk = f.read(65536)
-                    if not chunk:
-                        break
-                    yield chunk
-        finally:
-            try:
-                os.remove(full)
-                parent = os.path.dirname(full)
-                if parent != DOWNLOAD_DIR and os.path.isdir(parent) and not os.listdir(parent):
-                    os.rmdir(parent)
-            except Exception:
-                pass
-
-    return StreamingResponse(it(), media_type=MIME.get(ext, "application/octet-stream"), headers={
-        "Content-Disposition": f"attachment; filename*=UTF-8''{enc}",
-        "Content-Length":      str(os.path.getsize(full)),
-    })
+    return file_response(full)
 
 
 @app.get("/storage")
@@ -772,43 +644,37 @@ def storage_info():
 def list_files():
     try:
         files = sorted(os.listdir(DOWNLOAD_DIR))
-    except Exception:
+    except OSError as exc:
+        log.warning("[WARN] file listing failed: folder=%s error=%s", DOWNLOAD_DIR, exc)
         files = []
     return {"files": files, "folder": DOWNLOAD_DIR}
 
 
 @app.delete("/files/{filename:path}")
 def delete_file(filename: str):
-    safe = os.path.normpath(filename)
-    path = os.path.abspath(os.path.join(DOWNLOAD_DIR, safe))
-    if not path.startswith(os.path.abspath(DOWNLOAD_DIR)):
+    path = resolve_download_path(filename)
+    if path is None:
         raise HTTPException(status_code=400, detail="Invalid path.")
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="File not found")
     try:
         os.remove(path)
-        return {"status": "deleted", "file": filename}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
+    except OSError as exc:
+        log.error("[ERROR] file delete failed: path=%s error=%s", path, exc)
+        raise HTTPException(status_code=500, detail="Could not delete the file. Try again.")
+    return {"status": "deleted", "file": filename}
 
 
 @app.get("/download-queue")
-def download_queue(jobs: str = ""):
-    """
-    Single-tab download manager.
-    Handles ALL downloads (singles and playlists) in ONE tab.
-    - Desktop: auto-triggers file downloads via a.click()
-    - Mobile: shows Tap-to-Save buttons (more reliable than auto-trigger)
-    Shows live progress for every job simultaneously.
-    """
-    job_ids = [j.strip() for j in jobs.split(",") if j.strip()]
-    if not job_ids:
-        return HTMLResponse("<body style='background:#0c0c0e;color:#f0f0f5;font-family:sans-serif;"
-                            "display:flex;align-items:center;justify-content:center;height:100vh'>"
-                            "<p>No downloads specified.</p></body>", status_code=400)
+def download_queue(job_ids: str = Query("", alias="jobs")):
+    """Single-tab manager that polls every job, auto-saves on desktop, and shows Tap to Save on mobile."""
+    ids = [j.strip() for j in job_ids.split(",") if j.strip()]
+    if not ids:
+        return message_page("No downloads specified.", 400)
+    if not all(is_job_id(j) for j in ids):
+        return message_page("Invalid job id.", 400)
 
-    jobs_json = str(job_ids).replace("'", '"')
+    jobs_json = json.dumps(ids)
 
     html = f"""<!DOCTYPE html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -863,14 +729,14 @@ function render(){{
       if(isMobile){{
         bottom = `<a class="save-btn" href="/serve-job/${{id}}">Tap to Save</a>`;
       }} else {{
-        bottom = `<p class="done-lbl">&#10003; Saved to Downloads</p>`;
+        bottom = `<p class="done-lbl">Saved to Downloads</p>`;
       }}
     }} else if(j.status==='error'){{
       err++;
-      bottom = `<p class="err-lbl">&#10007; ${{esc(j.message||'Failed')}}</p>`;
+      bottom = `<p class="err-lbl">Failed: ${{esc(j.message||'Unknown error')}}</p>`;
     }} else {{
       bottom = `<div class="bw"><div class="bar ${{barCls}}" style="width:${{pct}}%"></div></div>
-                <p class="status">${{esc(j.message||'Processing…')}}</p>
+                <p class="status">${{esc(j.message||'Processing...')}}</p>
                 <p class="track">${{esc(j.track_info||'')}}</p>`;
     }}
     return `<div class="item ${{cls}}">
@@ -881,7 +747,7 @@ function render(){{
   const total=JOBS.length;
   const f=document.getElementById('footer');
   if(done+err===total){{
-    f.textContent = done===total?'All downloads complete — you can close this tab.'
+    f.textContent = done===total?'All downloads complete. You can close this tab.'
                                 :`${{done}} downloaded, ${{err}} failed.`;
   }} else {{
     f.textContent = `${{done+err}} of ${{total}} complete`;
@@ -897,7 +763,7 @@ function autoDownload(jobId){{
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => {{ try{{ document.body.removeChild(a); }}catch{{}} }}, 2000);
+  setTimeout(() => a.remove(), 2000);
 }}
 
 async function pollJob(jobId){{
@@ -924,20 +790,18 @@ JOBS.forEach(pollJob);
     return HTMLResponse(html)
 
 
-
 @app.get("/preview")
 async def preview(url: str):
     try:
-        loop   = asyncio.get_event_loop()
-        result = await loop.run_in_executor(executor, preview_url, url)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return await asyncio.get_running_loop().run_in_executor(executor, preview_url, url)
+    except Exception as exc:
+        log.warning("[WARN] preview failed: error=%s", exc)
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/download")
 async def start_download(req: DownloadRequest, request: Request):
-    """Job-based download — used for playlists/albums."""
+    """Start one job per comma-separated URL."""
     ip = request.client.host
     if not check_rate_limit(ip):
         raise HTTPException(status_code=429, detail="Rate limit reached. Try again later.")
@@ -949,22 +813,7 @@ async def start_download(req: DownloadRequest, request: Request):
         if not url.startswith(("http://", "https://")):
             raise HTTPException(status_code=400, detail=f"Invalid URL: {url}")
 
-    mode      = req.mode      if req.mode      in {"video","audio"}                        else "video"
-    quality   = req.quality   if req.quality   in {"best","4k","1440p","1080p","720p"}     else "best"
-    audio_fmt = req.audio_fmt if req.audio_fmt in {"mp3","flac","wav","opus","aac","alac"} else "mp3"
-
-    job_ids = []
-    for url in urls:
-        job_id = str(uuid.uuid4())
-        jobs[job_id] = {
-            "status": "queued", "title": url, "percent": 0,
-            "message": "Queued", "created_at": time.time(),
-            "url": url, "mode": mode, "speed": 0, "track_info": "", "files": [],
-        }
-        asyncio.get_event_loop().run_in_executor(
-            executor, _run_download, job_id, url, mode, quality, audio_fmt
-        )
-        job_ids.append(job_id)
+    job_ids = [_enqueue_job(url, req.mode, req.quality, req.audio_fmt) for url in urls]
 
     clean_old_jobs()
     return {"job_ids": job_ids, "count": len(job_ids)}
@@ -1002,16 +851,14 @@ def cancel_scheduled(sched_id: str):
 
 @app.post("/update-ytdlp")
 async def update_ytdlp():
-    loop   = asyncio.get_event_loop()
-    result = await loop.run_in_executor(executor, _do_ytdlp_update)
-    return result
+    return await asyncio.get_running_loop().run_in_executor(executor, _do_ytdlp_update)
 
 
-def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str):
+def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str) -> None:
     jobs[job_id]["status"]  = "downloading"
     jobs[job_id]["message"] = "Starting..."
 
-    def progress_hook(d: dict):
+    def progress_hook(d: dict) -> None:
         pct        = d.get("percent", 0) or 0
         downloaded = d.get("downloaded_bytes", 0) or 0
         total      = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
@@ -1023,28 +870,29 @@ def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str
         elif downloaded:
             jobs[job_id]["message"] = f"{downloaded/1_000_000:.1f} MB"
 
+    failed = {"percent": 0, "speed": 0, "track_info": "", "files": []}
     try:
         result = download(
             url, mode=mode, quality=quality,
             audio_fmt=audio_fmt, progress_hook=progress_hook,
         )
-        if result.get("status") == "done":
-            jobs[job_id].update({
-                "status": "done", "title": result.get("title", url),
-                "percent": 100, "message": result.get("message", "Complete"),
-                "type": result.get("type", mode),
-                "speed": 0, "track_info": "",
-                "files": result.get("files", []),
-            })
-        else:
-            jobs[job_id].update({
-                "status": "error", "message": result.get("message", "Download failed"),
-                "percent": 0, "speed": 0, "track_info": "", "files": [],
-            })
-    except Exception as e:
+    except Exception as exc:
+        log.error("[ERROR] download failed: job_id=%s error=%s", job_id, exc)
+        jobs[job_id].update({"status": "error", "message": str(exc), **failed})
+        return
+
+    if result.get("status") == "done":
         jobs[job_id].update({
-            "status": "error", "message": str(e),
-            "percent": 0, "speed": 0, "track_info": "", "files": [],
+            "status": "done", "title": result.get("title", url),
+            "percent": 100, "message": result.get("message", "Complete"),
+            "type": result.get("type", mode),
+            "speed": 0, "track_info": "",
+            "files": result.get("files", []),
+        })
+    else:
+        log.error("[ERROR] download failed: job_id=%s error=%s", job_id, result.get("message"))
+        jobs[job_id].update({
+            "status": "error", "message": result.get("message", "Download failed"), **failed,
         })
 
 
@@ -1069,15 +917,13 @@ async def job_ws(websocket: WebSocket, job_id: str):
             if job["status"] in ("done", "error"):
                 break
             await asyncio.sleep(0.5)
-    except WebSocketDisconnect:
-        pass
-    except RuntimeError:
-        pass
+    except (WebSocketDisconnect, RuntimeError):
+        log.info("[INFO] websocket client left: job_id=%s", job_id)
     finally:
         try:
             await websocket.close()
-        except Exception:
-            pass
+        except RuntimeError:
+            log.info("[INFO] websocket already closed: job_id=%s", job_id)
 
 
 @app.get("/")

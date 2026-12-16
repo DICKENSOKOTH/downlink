@@ -80,12 +80,11 @@
 
   <main class="main">
 
-    <!-- Download View -->
     <section class="view active" id="view-download">
       <header class="view-header">
         <div>
           <h1>New Download</h1>
-          <p class="view-sub">Paste any link — video, audio, file, or stream</p>
+          <p class="view-sub">Paste any link: video, audio, file, or stream</p>
         </div>
         <div class="header-actions">
           <button class="btn-secondary" id="notifBtn">
@@ -99,7 +98,6 @@
         </div>
       </header>
 
-      <!-- Preview panel (hidden until URL inspected) -->
       <div class="preview-panel hidden" id="previewPanel">
         <img class="preview-thumb" id="previewThumb" src="" alt="" />
         <div class="preview-info">
@@ -146,10 +144,8 @@
           </button>
         </div>
 
-        <!-- Format section -->
         <div class="format-section">
 
-          <!-- Presets row -->
           <div class="format-block">
             <p class="format-block-label">Presets</p>
             <div class="preset-row">
@@ -161,7 +157,6 @@
             </div>
           </div>
 
-          <!-- Mode -->
           <div class="format-block">
             <p class="format-block-label">Output type</p>
             <div class="mode-row">
@@ -185,7 +180,6 @@
             </div>
           </div>
 
-          <!-- Video quality -->
           <div class="format-block" id="blockVideo">
             <p class="format-block-label">Quality</p>
             <div class="pill-row">
@@ -197,20 +191,18 @@
             </div>
           </div>
 
-          <!-- Audio format -->
           <div class="format-block hidden" id="blockAudio">
             <p class="format-block-label">Format</p>
             <div class="pill-row">
-              <button class="pill active" id="a-mp3">MP3 · 320kbps</button>
-              <button class="pill" id="a-flac">FLAC · Lossless</button>
-              <button class="pill" id="a-wav">WAV · Lossless</button>
-              <button class="pill" id="a-opus">Opus · HQ</button>
-              <button class="pill" id="a-aac">AAC · HQ</button>
-              <button class="pill" id="a-alac">ALAC · Apple Lossless</button>
+              <button class="pill active" id="a-mp3">MP3 - 320kbps</button>
+              <button class="pill" id="a-flac">FLAC - Lossless</button>
+              <button class="pill" id="a-wav">WAV - Lossless</button>
+              <button class="pill" id="a-opus">Opus - HQ</button>
+              <button class="pill" id="a-aac">AAC - HQ</button>
+              <button class="pill" id="a-alac">ALAC - Apple Lossless</button>
             </div>
           </div>
 
-          <!-- Schedule row -->
           <div class="format-block">
             <p class="format-block-label">Schedule (optional)</p>
             <div class="schedule-row">
@@ -220,20 +212,18 @@
             </div>
           </div>
 
-          <!-- Summary -->
           <div class="format-summary">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
               stroke-linejoin="round">
               <polyline points="9 11 12 14 22 4" />
               <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
             </svg>
-            <span id="summaryText">Video · 1080p HD · MP4</span>
+            <span id="summaryText">Video - 1080p HD - MP4</span>
           </div>
 
         </div>
       </div>
 
-      <!-- Status -->
       <div class="status-panel" id="statusPanel">
         <div class="status-panel-inner">
           <div class="status-icon-wrap" id="statusIconWrap">
@@ -256,7 +246,6 @@
         </div>
       </div>
 
-      <!-- Recent -->
       <div class="recent-wrap">
         <div class="section-header">
           <h2>Recent</h2>
@@ -272,7 +261,6 @@
       </div>
     </section>
 
-    <!-- Queue View -->
     <section class="view" id="view-queue">
       <header class="view-header">
         <div>
@@ -293,7 +281,6 @@
       </div>
     </section>
 
-    <!-- Files View -->
     <section class="view" id="view-files">
       <header class="view-header">
         <div>
@@ -311,7 +298,6 @@
         </button>
       </header>
 
-      <!-- Storage bar -->
       <div class="storage-bar-wrap" id="storageBarWrap">
         <div class="storage-bar-track">
           <div class="storage-bar-fill" id="storageBarFill"></div>
@@ -327,7 +313,7 @@
           </svg>
           <input type="text" id="fileSearch" placeholder="Search files..." />
         </div>
-        <span class="file-count" id="fileCount">— files</span>
+        <span class="file-count" id="fileCount">0 files</span>
       </div>
 
       <div class="files-table-wrap">
@@ -349,7 +335,6 @@
       </div>
     </section>
 
-    <!-- Scheduled View -->
     <section class="view" id="view-scheduled">
       <header class="view-header">
         <div>

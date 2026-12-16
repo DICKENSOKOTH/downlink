@@ -1,5 +1,3 @@
-/* Fetchr — app.js */
-
 const WS_PROTO = location.protocol === 'https:' ? 'wss' : 'ws';
 const WS_BASE  = `${WS_PROTO}://${location.host}`;
 
@@ -75,12 +73,11 @@ const ICONS = {
 
 const V_LABEL = { best:'Best available','4k':'4K','1440p':'1440p','1080p':'1080p HD','720p':'720p HD' };
 const V_CONT  = { best:'MP4','4k':'MKV','1440p':'MKV','1080p':'MP4','720p':'MP4' };
-const A_LABEL = { mp3:'MP3 · 320kbps',flac:'FLAC · Lossless',wav:'WAV · Lossless',opus:'Opus · HQ',aac:'AAC · HQ',alac:'ALAC · Apple Lossless' };
+const A_LABEL = { mp3:'MP3 - 320kbps',flac:'FLAC - Lossless',wav:'WAV - Lossless',opus:'Opus - HQ',aac:'AAC - HQ',alac:'ALAC - Apple Lossless' };
 
-// Spinner page shown in the pre-opened tab while the server processes
 const PREPARING_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fetchr — Preparing…</title>
+<title>Fetchr - Preparing...</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
@@ -93,7 +90,7 @@ p{font-size:14px;font-weight:600;margin-bottom:6px}
 .s{font-size:12px;opacity:.5}
 </style></head>
 <body><div><div class="sp"></div>
-<p>Setting up your downloads…</p>
+<p>Setting up your downloads...</p>
 <p class="s">This tab will manage all your files.</p>
 </div></body></html>`;
 
@@ -117,7 +114,6 @@ function fmtDuration(secs) {
   return `${m}:${String(s).padStart(2,'0')}`;
 }
 
-//Navigation 
 function initNav() {
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -131,7 +127,6 @@ function initNav() {
   });
 }
 
-// ── Format selector ────────────────────────────────────────────────────────────
 function setMode(mode) {
   S.mode = mode;
   el('modeVideo').classList.toggle('active', mode === 'video');
@@ -153,8 +148,8 @@ function setAudioFmt(fmt) {
 function updateSummary() {
   if (!els.summaryText) return;
   els.summaryText.textContent = S.mode === 'video'
-    ? `Video · ${V_LABEL[S.quality]||S.quality} · ${V_CONT[S.quality]||'MP4'}`
-    : `Audio · ${A_LABEL[S.audioFmt]||S.audioFmt.toUpperCase()}`;
+    ? `Video - ${V_LABEL[S.quality]||S.quality} - ${V_CONT[S.quality]||'MP4'}`
+    : `Audio - ${A_LABEL[S.audioFmt]||S.audioFmt.toUpperCase()}`;
 }
 function initFormatSelector() {
   el('modeVideo').onclick = () => setMode('video');
@@ -173,7 +168,6 @@ function initFormatSelector() {
   updateSummary();
 }
 
-//Presets
 function renderPresets() {
   const sel = els.presetSelect;
   sel.innerHTML = '<option value="">Load preset...</option>';
@@ -205,7 +199,6 @@ function initPresets() {
   };
 }
 
-//Notifications 
 function initNotifications() {
   updateNotifBtn();
   els.notifBtn.onclick = async () => {
@@ -227,7 +220,6 @@ function sendNotification(title, body) {
   new Notification(`Fetchr: ${title}`, { body });
 }
 
-// Preview
 function initPreview() {
   els.inspectBtn.onclick = async () => {
     const url = els.urlInput.value.trim(); if (!url) return;
@@ -242,7 +234,7 @@ function initPreview() {
       if (data.uploader)    parts.push(data.uploader);
       if (data.duration)    parts.push(fmtDuration(data.duration));
       if (data.is_playlist) parts.push(`${data.count} tracks`);
-      els.previewMeta.textContent = parts.join(' · ');
+      els.previewMeta.textContent = parts.join(' - ');
       els.previewPanel.classList.remove('hidden');
     } catch { els.previewPanel.classList.add('hidden'); }
     finally  { els.inspectBtn.disabled = false; }
@@ -250,7 +242,6 @@ function initPreview() {
   els.previewClose.onclick = () => els.previewPanel.classList.add('hidden');
 }
 
-// yt-dlp update
 function initUpdateBtn() {
   els.updateBtn.onclick = async () => {
     els.updateBtn.disabled = true; els.updateBtn.textContent = 'Updating...';
@@ -265,7 +256,6 @@ function initUpdateBtn() {
   };
 }
 
-// Schedule 
 function initSchedule() {
   els.scheduleBtn.onclick = async () => {
     const url = els.urlInput.value.trim(), dt = els.scheduleInput.value;
@@ -308,29 +298,25 @@ function renderScheduled(scheduled) {
         <p class="sched-item-time">${new Date(s.run_at * 1000).toLocaleString()}</p>
         <p class="sched-item-fmt">${s.mode === 'audio' ? s.audio_fmt.toUpperCase() : s.quality + ' ' + s.mode}</p>
       </div>
-      <button class="delete-btn" onclick="cancelScheduled('${id}')">Cancel</button>
+      <button class="delete-btn" data-cancel-id="${esc(id)}">Cancel</button>
     </div>`).join('');
 }
 async function cancelScheduled(id) {
   await fetch(`/scheduled/${id}`, { method: 'DELETE' }); loadScheduled();
 }
 
-// Server health 
 async function checkServer() {
+  let online = false;
   try {
-    const r = await fetch('/health', { signal: AbortSignal.timeout(3000) });
-    if (r.ok) {
-      els.serverDot.className    = 'status-dot online';
-      els.serverLabel.textContent = 'Server online';
-      return true;
-    }
-  } catch {}
-  els.serverDot.className    = 'status-dot offline';
-  els.serverLabel.textContent = 'Server offline';
-  return false;
+    online = (await fetch('/health', { signal: AbortSignal.timeout(3000) })).ok;
+  } catch {
+    online = false;
+  }
+  els.serverDot.className     = `status-dot ${online ? 'online' : 'offline'}`;
+  els.serverLabel.textContent = online ? 'Server online' : 'Server offline';
+  return online;
 }
 
-// ── URL input ──────────────────────────────────────────────────────────────────
 function initUrlInput() {
   els.urlInput.addEventListener('input', () => {
     els.clearBtn.classList.toggle('visible', els.urlInput.value.trim().length > 0);
@@ -344,7 +330,6 @@ function initUrlInput() {
   els.downloadBtn.addEventListener('click', startDownload);
 }
 
-// Status panel 
 function setStatus(type, title, detail) {
   els.statusPanel.className    = `status-panel${type !== 'idle' ? ` is-${type}` : ''}`;
   els.statusIconWrap.innerHTML = ICONS[type] || ICONS.idle;
@@ -370,15 +355,6 @@ function setProgress(pct, indeterminate = false) {
   }
 }
 
-// Download 
-//
-// KEY DESIGN: Always open exactly ONE new tab, regardless of how many URLs
-// are pasted. That single tab navigates to /download-queue which manages
-// all jobs — showing live progress, auto-triggering saves on desktop,
-// and showing Tap-to-Save buttons on mobile.
-//
-// This prevents the impractical behaviour of 10+ tabs opening at once.
-//
 async function startDownload() {
   if (S.downloading) return;
   const raw = els.urlInput.value.trim();
@@ -393,16 +369,16 @@ async function startDownload() {
 
   if (S.socket) { S.socket.close(); S.socket = null; }
 
-  // Open ONE blank tab synchronously — must happen inside the real click
-  // handler before any await, otherwise mobile browsers block it as a popup.
+  // one tab manages every job and must open before any await or mobile browsers block it
   const win = window.open('', '_blank');
   if (win) {
-    try { win.document.write(PREPARING_HTML); } catch {}
+    try { win.document.write(PREPARING_HTML); }
+    catch (err) { console.warn('[WARN] could not prepare download tab:', err.message); }
   }
 
   S.downloading            = true;
   els.downloadBtn.disabled = true;
-  setStatus('loading', 'Starting…', urls.length > 1 ? `${urls.length} URLs` : urls[0]);
+  setStatus('loading', 'Starting...', urls.length > 1 ? `${urls.length} URLs` : urls[0]);
   setProgress(0, true);
 
   try {
@@ -422,18 +398,14 @@ async function startDownload() {
     const jobIds = data.job_ids || (data.job_id ? [data.job_id] : []);
     if (!jobIds.length) throw new Error('No jobs returned from server');
 
-    // Navigate the ONE pre-opened tab to the download queue page.
-    // The queue page manages all jobs — one tab for everything.
     const queueUrl = `/download-queue?jobs=${jobIds.join(',')}`;
     if (win && !win.closed) {
       try { win.location.href = queueUrl; }
       catch { window.open(queueUrl, '_blank'); }
     } else {
-      // Popup was blocked — try opening directly now
       window.open(queueUrl, '_blank');
     }
 
-    // WebSocket progress in the main page (queue counts, speed, track info)
     jobIds.forEach((jobId, i) => {
       const qId = addToQueue(urls[i] || jobId);
       setTimeout(() => connectWS(jobId, urls[i] || jobId, qId), i * 200);
@@ -446,8 +418,7 @@ async function startDownload() {
     }
 
   } catch (err) {
-    // Close the blank tab if we never used it
-    if (win && !win.closed) { try { win.close(); } catch {} }
+    if (win && !win.closed) win.close();
     setStatus('error', 'Failed', err.message);
     showProgress(false);
     S.downloading            = false;
@@ -456,13 +427,15 @@ async function startDownload() {
   }
 }
 
-// WebSocket + poll (progress in the main app) 
 function connectWS(jobId, url, qId) {
   let ws;
   try { ws = new WebSocket(`${WS_BASE}/ws/${jobId}`); }
   catch { poll(jobId, url, qId); return; }
   S.socket     = ws;
-  ws.onmessage = (e) => { try { onJobUpdate(JSON.parse(e.data), url, qId); } catch {} };
+  ws.onmessage = (e) => {
+    try { onJobUpdate(JSON.parse(e.data), url, qId); }
+    catch (err) { console.warn('[WARN] bad job update:', err.message); }
+  };
   ws.onerror   = ()  => { ws.close(); poll(jobId, url, qId); };
   ws.onclose   = ()  => { S.socket = null; };
 }
@@ -480,12 +453,12 @@ function poll(jobId, url, qId) {
 }
 function onJobUpdate(job, url, qId) {
   if (job.status === 'downloading' || job.status === 'queued') {
-    setStatus('loading', 'Downloading…', job.message || '');
+    setStatus('loading', 'Downloading...', job.message || '');
     els.speedBadge.textContent = fmtSpeed(job.speed);
     job.percent > 0 ? setProgress(job.percent) : setProgress(0, true);
     updateQueueProgress(qId, job.percent || 0, job.message || '', job.speed || 0, job.track_info || '');
   } else if (job.status === 'done') {
-    setStatus('done', 'Complete — check the downloads tab', job.title || url);
+    setStatus('done', 'Complete. Check the downloads tab', job.title || url);
     els.speedBadge.textContent = '';
     setProgress(100); setTimeout(() => showProgress(false), 1500);
     addHistory({ url, title: job.title || url, status: 'done', type: job.type || S.mode });
@@ -504,7 +477,6 @@ function onJobUpdate(job, url, qId) {
   }
 }
 
-// History
 function addHistory(entry) {
   entry.timestamp = Date.now(); S.history.unshift(entry);
   if (S.history.length > 50) S.history = S.history.slice(0, 50);
@@ -548,7 +520,6 @@ function exportHistory(format) {
   URL.revokeObjectURL(a.href);
 }
 
-//  Queue 
 let qN = 0;
 function addToQueue(url) {
   const id = ++qN, sh = url.length > 52 ? url.slice(0, 52) + '...' : url;
@@ -598,7 +569,6 @@ function finishQueueItem(id, ok, label) {
   }, 5000);
 }
 
-// Files 
 async function loadFiles() {
   els.filesTableBody.innerHTML = '<tr><td colspan="4" class="empty-state">Loading...</td></tr>';
   try {
@@ -611,7 +581,7 @@ function renderStorage(data) {
   const used = data.total_bytes||0, total = data.disk_total||1, free = data.disk_free||0;
   const pct  = Math.min(used / total * 100, 100);
   els.storageBarFill.style.width      = `${pct}%`;
-  els.storageLabel.textContent        = `${fmtBytes(used)} used · ${fmtBytes(free)} free`;
+  els.storageLabel.textContent        = `${fmtBytes(used)} used, ${fmtBytes(free)} free`;
   els.storageBarFill.style.background = pct > 85 ? 'var(--red)' : pct > 65 ? 'var(--accent)' : '';
 }
 function fileType(ext) {
@@ -634,7 +604,7 @@ function renderFiles(files) {
       <td class="size-cell">${size}</td>
       <td>
         <a class="download-btn" href="/serve/${encodeURIComponent(name)}" download>Save</a>
-        <button class="delete-btn" onclick="deleteFile('${esc(name)}')">Delete</button>
+        <button class="delete-btn" data-delete-name="${esc(name)}">Delete</button>
       </td></tr>`;
   }).join('');
 }
@@ -653,10 +623,17 @@ function initFileSearch() {
   });
 }
 
-//  Init
 function init() {
   initNav(); initUrlInput(); initFormatSelector(); initPresets();
   initPreview(); initNotifications(); initSchedule(); initUpdateBtn(); initFileSearch();
+  els.scheduledList.addEventListener('click', (e) => {
+    const id = e.target.closest('[data-cancel-id]')?.dataset.cancelId;
+    if (id) cancelScheduled(id);
+  });
+  els.filesTableBody.addEventListener('click', (e) => {
+    const name = e.target.closest('[data-delete-name]')?.dataset.deleteName;
+    if (name) deleteFile(name);
+  });
   els.refreshBtn.addEventListener('click', loadFiles);
   els.refreshScheduledBtn.addEventListener('click', loadScheduled);
   els.clearHistoryBtn.addEventListener('click', () => {
