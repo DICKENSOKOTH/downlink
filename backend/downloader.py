@@ -1,22 +1,24 @@
-"""Fetchr download engine: every download function returns a result dict with relative file paths."""
+"""Downlink download engine: wraps yt-dlp, ffmpeg and direct HTTP downloads."""
 
 import logging
 import mimetypes
 import os
 import re
 import shutil
+import sys
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
 import requests
 import yt_dlp
 
-log = logging.getLogger("fetchr.downloader")
+log = logging.getLogger("downlink.downloader")
 
-DOWNLOAD_DIR = str(Path.home() / "Downloads" / "Fetchr")
+DOWNLOAD_DIR = os.environ.get("DOWNLINK_DOWNLOAD_DIR") or str(Path.home() / "Downloads" / "Downlink")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-PROXY: Optional[str] = os.environ.get("FETCHR_PROXY", None)
+PROXY: Optional[str] = os.environ.get("DOWNLINK_PROXY") or None
 
 TIKTOK_FOLDER          = "TikTok"
 YOUTUBE_SINGLES_FOLDER = "YouTube"
@@ -29,16 +31,15 @@ DIRECT_EXTS = {
 }
 
 VIDEO_DOMAINS = [
-    "youtube.com","youtu.be","vimeo.com","twitch.tv",
-    "tiktok.com","vm.tiktok.com","vt.tiktok.com",
-    "dailymotion.com","twitter.com","x.com",
-    "instagram.com","facebook.com","reddit.com",
-    "streamable.com","rumble.com","odysee.com","bitchute.com",
+    "youtube.com","youtu.be","music.youtube.com",
+    "vimeo.com","twitch.tv","tiktok.com","vm.tiktok.com","vt.tiktok.com",
+    "dailymotion.com","twitter.com","x.com","instagram.com","facebook.com",
+    "reddit.com","streamable.com","rumble.com","odysee.com","bitchute.com",
 ]
 VIDEO_PATH_HINTS = [".m3u8",".m3u","/stream","/watch","/video","/play"]
 
-YOUTUBE_CLIENTS_NO_COOKIES   = ["tv_embedded","web_creator","android","ios"]
-YOUTUBE_CLIENTS_WITH_COOKIES = ["tv_embedded","web","web_creator","mweb"]
+# web clients first because a home IP does not need the PO-token clients
+YOUTUBE_CLIENTS = ["web", "web_creator", "mweb", "android", "ios"]
 
 TIKTOK_API_HOSTS = [
     "api22-normal-c-useast2a.tiktokv.com",
@@ -49,10 +50,10 @@ TIKTOK_API_HOSTS = [
 
 VIDEO_FORMAT_MAP = {
     "best":  "bestvideo+bestaudio/best",
-    "4k":    "bestvideo[height<=2160][vcodec^=vp9]+bestaudio/bestvideo[height<=2160][vcodec^=av01]+bestaudio/bestvideo[height<=2160]+bestaudio",
-    "1440p": "bestvideo[height<=1440][vcodec^=vp9]+bestaudio/bestvideo[height<=1440][vcodec^=av01]+bestaudio/bestvideo[height<=1440]+bestaudio",
-    "1080p": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio",
-    "720p":  "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio",
+    "4k":    "bestvideo[height<=2160]+bestaudio/best",
+    "1440p": "bestvideo[height<=1440]+bestaudio/best",
+    "1080p": "bestvideo[height<=1080]+bestaudio/best",
+    "720p":  "bestvideo[height<=720]+bestaudio/best",
 }
 
 AUDIO_FORMAT_MAP = {
@@ -64,18 +65,81 @@ AUDIO_FORMAT_MAP = {
     "alac": ("alac", "0",   "m4a"),
 }
 
+CHUNK_SIZE      = 65536
+REQUEST_TIMEOUT = 60
+PROBE_TIMEOUT   = 10
+PLAYLIST_MAX    = 9999
 
-def _cookies_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def _has_cookies() -> bool:
-    path = _cookies_path()
+def _data_dir() -> str:
+    override = os.environ.get("DOWNLINK_DATA_DIR")
+    if override:
+        return override
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return os.path.join(base, "Downlink")
+
+
+DATA_DIR = _data_dir()
+
+
+def cookies_path() -> str:
+    return os.path.join(DATA_DIR, "cookies.txt")
+
+
+def has_cookies() -> bool:
+    path = cookies_path()
     return os.path.isfile(path) and os.path.getsize(path) > 0
 
 
-def _youtube_clients() -> list[str]:
-    return YOUTUBE_CLIENTS_WITH_COOKIES if _has_cookies() else YOUTUBE_CLIENTS_NO_COOKIES
+def _find_ffmpeg() -> Optional[str]:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError) as exc:
+        log.warning("[WARN] ffmpeg not found, conversions will fail: error=%s", exc)
+        return None
+
+
+FFMPEG = _find_ffmpeg()
+
+
+def _friendly_error(raw: str) -> str:
+    """Turn yt-dlp's raw errors into plain, actionable messages."""
+    r = raw.lower()
+    if "ffmpeg" in r and ("not found" in r or "not installed" in r):
+        return "ffmpeg was not found. Reinstall Downlink or install ffmpeg and try again."
+    if "sign in" in r or "bot" in r or "cookies" in r:
+        return (
+            "YouTube requires authentication. "
+            "Upload your browser cookies in Settings and try again."
+        )
+    if "429" in r or "too many requests" in r:
+        return "YouTube is rate-limiting this IP. Wait a few minutes then try again."
+    if "private video" in r or "private" in r:
+        return "This video is private and cannot be downloaded."
+    if "not available" in r or "unavailable" in r:
+        return "This video is unavailable (deleted, region-locked, or age-restricted)."
+    if "403" in r:
+        return "Access denied. The video may be age-restricted or region-locked."
+    if "404" in r or "not found" in r:
+        return "Video not found. Check the URL is correct and the video exists."
+    if "unsupported url" in r:
+        return "This URL is not supported. Downlink supports YouTube, TikTok, Vimeo, and 1000+ other sites."
+    if "timeout" in r or "socket" in r or "connection" in r:
+        return "Connection timed out. Check your internet connection and try again."
+    if "no video formats" in r or "requested format" in r:
+        return "No downloadable formats found for this video."
+    return raw
 
 
 def detect_type(url: str) -> str:
@@ -94,8 +158,8 @@ def detect_type(url: str) -> str:
 
 def probe_url(url: str) -> str:
     try:
-        headers = {"User-Agent": "Mozilla/5.0"}
-        r = requests.head(url, headers=headers, timeout=10, allow_redirects=True)
+        r = requests.head(url, headers={"User-Agent": "Mozilla/5.0"},
+                          timeout=PROBE_TIMEOUT, allow_redirects=True)
     except requests.RequestException as exc:
         log.warning("[WARN] url probe failed, falling back to yt-dlp: error=%s", exc)
         return "ydlp"
@@ -104,7 +168,7 @@ def probe_url(url: str) -> str:
     ct = r.headers.get("Content-Type", "")
     if "text/html" in ct:
         return "ydlp"
-    if any(t in ct for t in ["application/","video/","audio/","image/"]):
+    if any(t in ct for t in ["application/", "video/", "audio/", "image/"]):
         return "file"
     return "ydlp"
 
@@ -114,27 +178,78 @@ def clean_folder_name(name: str) -> str:
     return name.strip()
 
 
-def safe_folder(name: str) -> str:
-    return re.sub(r'[<>:"/\\|?*]', '-', name).strip()
+def safe_name(name: str) -> str:
+    return _UNSAFE_NAME.sub('-', name).strip()
 
 
 def build_playlist_folder(info: dict) -> str:
     title  = info.get("playlist_title") or info.get("playlist") or info.get("title") or "Unknown"
-    artist = (
-        info.get("uploader") or info.get("channel") or
-        info.get("artist")   or info.get("creator") or ""
-    )
+    artist = (info.get("uploader") or info.get("channel") or
+              info.get("artist")   or info.get("creator") or "")
     if not artist and info.get("entries"):
         first = next((e for e in info["entries"] if e), None)
         if first:
-            artist = (
-                first.get("artist") or first.get("uploader") or
-                first.get("channel") or first.get("creator") or ""
-            )
+            artist = (first.get("artist") or first.get("uploader") or
+                      first.get("channel") or first.get("creator") or "")
     artist = re.sub(r'\s*-\s*Topic$', '', artist, flags=re.IGNORECASE).strip()
     title  = clean_folder_name(title)
     folder = f"{title} - {artist}" if artist and artist.lower() not in title.lower() else title
-    return safe_folder(folder)
+    return safe_name(folder)
+
+
+class _YtdlpLogger:
+    """Feeds yt-dlp messages to the activity log with level tags."""
+
+    def __init__(self, log_hook: Callable[[str], None]):
+        self._hook = log_hook
+
+    def debug(self, msg: str) -> None:
+        if not msg.startswith("[debug]"):
+            self._hook(msg.strip())
+
+    def info(self, msg: str) -> None:
+        self._hook(msg.strip())
+
+    def warning(self, msg: str) -> None:
+        self._hook(f"[WARN] {msg.strip()}")
+
+    def error(self, msg: str) -> None:
+        self._hook(f"[ERROR] {msg.strip()}")
+
+
+def _engine_opts() -> dict:
+    opts = {"js_runtimes": {"node": {}}, "remote_components": {"ejs:github"}}
+    if has_cookies():
+        opts["cookiefile"] = cookies_path()
+    if PROXY:
+        opts["proxy"] = PROXY
+    if FFMPEG:
+        opts["ffmpeg_location"] = FFMPEG
+    return opts
+
+
+def _base_opts(progress_hook: Optional[Callable], log_hook: Optional[Callable] = None) -> dict:
+    opts = {
+        "noplaylist":                 False,
+        "ignoreerrors":               True,
+        "skip_unavailable_fragments": True,
+        "quiet":                      True,
+        "no_warnings":                False,
+        "socket_timeout":             30,
+        "retries":                    5,
+        "fragment_retries":           5,
+        "retry_sleep_functions": {
+            "http":     lambda n: min(2 ** n, 16),
+            "fragment": lambda n: min(2 ** n, 16),
+        },
+        "file_access_retries": 3,
+        **_engine_opts(),
+    }
+    if log_hook:
+        opts["logger"] = _YtdlpLogger(log_hook)
+    if progress_hook:
+        opts["progress_hooks"] = [progress_hook]
+    return opts
 
 
 def _outtmpl(folder: Optional[str], single: bool) -> str:
@@ -143,42 +258,17 @@ def _outtmpl(folder: Optional[str], single: bool) -> str:
     return f"{prefix}{index}%(title).100s.%(ext)s"
 
 
-def _base_opts(progress_hook: Optional[Callable]) -> dict:
-    opts = {
-        "noplaylist":                 False,
-        "ignoreerrors":               True,
-        "skip_unavailable_fragments": True,
-        "quiet":                      True,
-        "socket_timeout":             30,
-        "retries":                    10,
-        "fragment_retries":           10,
-        "retry_sleep_functions": {
-            "http":     lambda n: 2 ** n,
-            "fragment": lambda n: 2 ** n,
-        },
-        "file_access_retries": 5,
-        "js_runtimes":         {"node": {}},
-        "remote_components":   {"ejs:github"},
-    }
-    if _has_cookies():
-        opts["cookiefile"] = _cookies_path()
-    if PROXY:
-        opts["proxy"] = PROXY
-    if progress_hook:
-        opts["progress_hooks"] = [progress_hook]
-    return opts
-
-
 def build_video_opts(
     quality: str,
     progress_hook: Optional[Callable],
     extra_extractor_args: Optional[dict] = None,
     folder: Optional[str] = None,
     single: bool = False,
+    log_hook: Optional[Callable] = None,
 ) -> dict:
     fmt       = VIDEO_FORMAT_MAP.get(quality, VIDEO_FORMAT_MAP["best"])
-    container = "mkv" if quality in ("4k","1440p") else "mp4"
-    opts = _base_opts(progress_hook)
+    container = "mkv" if quality in ("4k", "1440p") else "mp4"
+    opts = _base_opts(progress_hook, log_hook)
     opts.update({
         "outtmpl":             _outtmpl(folder, single),
         "format":              fmt,
@@ -196,9 +286,10 @@ def build_audio_opts(
     extra_extractor_args: Optional[dict] = None,
     folder: Optional[str] = None,
     single: bool = False,
+    log_hook: Optional[Callable] = None,
 ) -> dict:
     codec, quality, _ = AUDIO_FORMAT_MAP.get(fmt, AUDIO_FORMAT_MAP["mp3"])
-    opts = _base_opts(progress_hook)
+    opts = _base_opts(progress_hook, log_hook)
     opts.update({
         "outtmpl": _outtmpl(folder, single),
         "format":  "bestaudio/best",
@@ -221,8 +312,9 @@ def build_tiktok_video_opts(
     progress_hook: Optional[Callable],
     extra_extractor_args: Optional[dict] = None,
     folder: Optional[str] = None,
+    log_hook: Optional[Callable] = None,
 ) -> dict:
-    opts = _base_opts(progress_hook)
+    opts = _base_opts(progress_hook, log_hook)
     opts.update({
         "outtmpl":             _outtmpl(folder, True),
         "format":              "bestvideo+bestaudio/best",
@@ -239,9 +331,13 @@ def _make_ea(client: str) -> dict:
 
 
 def _record_output(d: dict, collected: list) -> None:
-    if d.get("status") == "finished" and d.get("filename"):
-        rel = os.path.relpath(d["filename"], DOWNLOAD_DIR)
-        if rel not in collected:
+    if d.get("status") != "finished":
+        return
+    info  = d.get("info_dict", {})
+    fname = info.get("filepath") or d.get("filename") or info.get("filename")
+    if fname and os.path.exists(str(fname)):
+        rel = os.path.relpath(str(fname), DOWNLOAD_DIR)
+        if rel not in collected and not rel.startswith(".."):
             collected.append(rel)
 
 
@@ -253,61 +349,77 @@ def _make_collector(collected: list) -> Callable[[dict], None]:
 
 def _playlist_result(info: Optional[dict], mode: str, collected: list) -> dict:
     if info is None:
-        return {"status": "error", "message": "yt-dlp returned no data. Content may be private, deleted, or region-locked."}
-
+        return {"status": "error",
+                "message": "yt-dlp returned no data. The content may be private or unavailable."}
     files = collected[:]
-
     if not info.get("entries"):
-        return {
-            "status": "done",
-            "type":   mode,
-            "title":  info.get("title", "video"),
-            "files":  files,
-        }
-
+        return {"status": "done", "type": mode, "title": info.get("title", "video"), "files": files}
     entries   = list(info["entries"])
     total     = len(entries)
     succeeded = sum(1 for e in entries if e is not None)
     failed    = total - succeeded
     title     = info.get("title") or info.get("playlist_title") or "Playlist"
-
     if succeeded == 0:
-        return {"status": "error", "message": f"All {total} items failed to download."}
-
-    msg = f"Downloaded {succeeded}/{total}" + (f" - {failed} skipped" if failed else "")
-    return {
-        "status":  "done",
-        "type":    mode,
-        "title":   title,
-        "message": msg,
-        "files":   files,
-    }
+        return {"status": "error",
+                "message": f"All {total} tracks failed. Upload cookies in Settings if this is a private playlist."}
+    msg = f"Downloaded {succeeded} of {total}" + (f" - {failed} skipped" if failed else "")
+    return {"status": "done", "type": mode, "title": title, "message": msg, "files": files}
 
 
-def download_youtube(url: str, mode: str, quality_or_fmt: str,
-                     progress_hook: Optional[Callable] = None) -> dict:
+def _scan_new_files(since_ts: float) -> list:
+    """Collect files modified after since_ts, for when the hooks miss a file."""
+    found = []
+    try:
+        for root, _, fnames in os.walk(DOWNLOAD_DIR):
+            for fname in fnames:
+                fpath = os.path.join(root, fname)
+                try:
+                    modified = os.path.getmtime(fpath)
+                except OSError as exc:
+                    log.warning("[WARN] file skipped during scan: path=%s error=%s", fpath, exc)
+                    continue
+                rel = os.path.relpath(fpath, DOWNLOAD_DIR)
+                if modified >= since_ts - 2 and not rel.startswith("..") and rel not in found:
+                    found.append(rel)
+    except OSError as exc:
+        log.warning("[WARN] download folder scan failed: error=%s", exc)
+    return found
+
+
+def download_youtube(
+    url: str, mode: str, quality_or_fmt: str,
+    progress_hook: Optional[Callable] = None,
+    log_hook: Optional[Callable] = None,
+) -> dict:
     last_error = "Unknown error"
 
-    for client in _youtube_clients():
+    for client in YOUTUBE_CLIENTS:
         try:
             ea = _make_ea(client)
 
+            if log_hook:
+                log_hook(f"Trying client: {client}")
+
             probe_opts = {
-                **_base_opts(None),
+                **_base_opts(None, log_hook),
                 "quiet":          True,
                 "noplaylist":     False,
                 "playlistend":    1,
                 "extractor_args": ea,
             }
-
             folder    = YOUTUBE_SINGLES_FOLDER
             is_single = True
             try:
                 with yt_dlp.YoutubeDL(probe_opts) as ydl:
                     meta = ydl.extract_info(url, download=False)
-                if meta and (bool(meta.get("entries")) or meta.get("_type") == "playlist"):
-                    is_single = False
-                    folder    = build_playlist_folder(meta)
+                if meta:
+                    if log_hook:
+                        log_hook(f"Found: {meta.get('title', 'Unknown')}")
+                    if bool(meta.get("entries")) or meta.get("_type") == "playlist":
+                        is_single = False
+                        folder    = build_playlist_folder(meta)
+                        if log_hook:
+                            log_hook(f"Playlist detected: {folder}")
             except yt_dlp.utils.YoutubeDLError as exc:
                 log.warning("[WARN] metadata probe failed, treating as single: client=%s error=%s", client, exc)
 
@@ -316,11 +428,13 @@ def download_youtube(url: str, mode: str, quality_or_fmt: str,
 
             if not is_single:
                 try:
-                    flat_opts = {**probe_opts, "extract_flat": True, "playlistend": 9999}
+                    flat_opts = {**probe_opts, "extract_flat": True, "playlistend": PLAYLIST_MAX}
                     with yt_dlp.YoutubeDL(flat_opts) as ydl:
                         flat = ydl.extract_info(url, download=False)
                     if flat and flat.get("entries"):
                         track_total[0] = len(list(flat["entries"]))
+                        if log_hook:
+                            log_hook(f"Tracks to download: {track_total[0]}")
                 except yt_dlp.utils.YoutubeDLError as exc:
                     log.warning("[WARN] track count unavailable: client=%s error=%s", client, exc)
 
@@ -340,6 +454,8 @@ def download_youtube(url: str, mode: str, quality_or_fmt: str,
                 # counts only the start of a file, not every postprocessor step
                 if d.get("status") == "started" and "filename" in d:
                     track_current[0] += 1
+                    if log_hook:
+                        log_hook(f"Processing track {track_current[0]}: {os.path.basename(d.get('filename', ''))}")
                     if original_hook and track_total[0]:
                         original_hook({
                             "status":     "downloading",
@@ -348,131 +464,145 @@ def download_youtube(url: str, mode: str, quality_or_fmt: str,
                         })
                 _record_output(d, collected)
 
-            opts = (
-                build_audio_opts(quality_or_fmt, counting_hook, ea, folder, single=is_single)
-                if mode == "audio" else
-                build_video_opts(quality_or_fmt, counting_hook, ea, folder, single=is_single)
-            )
+            opts = (build_audio_opts(quality_or_fmt, counting_hook, ea, folder, is_single, log_hook)
+                    if mode == "audio" else
+                    build_video_opts(quality_or_fmt, counting_hook, ea, folder, is_single, log_hook))
             opts["postprocessor_hooks"] = [pp_hook]
 
+            if log_hook:
+                log_hook(f"Starting download into {folder}/")
+
+            start_ts = time.time()
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
-                return _playlist_result(info, mode, collected)
+
+            if not collected:
+                collected = _scan_new_files(start_ts)
+
+            # drops intermediate files such as the .webm left before conversion
+            expected_ext = AUDIO_FORMAT_MAP.get(quality_or_fmt, AUDIO_FORMAT_MAP["mp3"])[2]
+            if mode == "audio" and len(collected) > 1:
+                matched = [f for f in collected if f.lower().endswith(f".{expected_ext}")]
+                if matched:
+                    collected = matched
+
+            if log_hook:
+                log_hook(f"[OK] Download complete: {len(collected)} file(s)")
+
+            return _playlist_result(info, mode, collected)
 
         except Exception as e:
             last_error = str(e)
+            if log_hook:
+                log_hook(f"[WARN] Client {client} failed: {last_error[:120]}")
             if "Unsupported URL" in last_error:
                 break
 
-    raise Exception(last_error)
+    raise Exception(_friendly_error(last_error))
 
 
-def download_tiktok(url: str, mode: str, quality_or_fmt: str,
-                    progress_hook: Optional[Callable] = None) -> dict:
+def download_tiktok(
+    url: str, mode: str, quality_or_fmt: str,
+    progress_hook: Optional[Callable] = None,
+    log_hook: Optional[Callable] = None,
+) -> dict:
     last_error = "Unknown error"
     for api_host in TIKTOK_API_HOSTS:
         try:
-            ea = {
-                "tiktok":  {"api_hostname": [api_host]},
-                "youtube": {"js_runtimes": ["nodejs"]},
-            }
-            folder    = TIKTOK_FOLDER
+            ea = {"tiktok": {"api_hostname": [api_host]},
+                  "youtube": {"js_runtimes": ["nodejs"]}}
             collected = []
-
-            opts = (
-                build_audio_opts(quality_or_fmt, progress_hook, ea, folder, single=True)
-                if mode == "audio" else
-                build_tiktok_video_opts(quality_or_fmt, progress_hook, ea, folder)
-            )
+            opts = (build_audio_opts(quality_or_fmt, progress_hook, ea, TIKTOK_FOLDER, True, log_hook)
+                    if mode == "audio" else
+                    build_tiktok_video_opts(quality_or_fmt, progress_hook, ea, TIKTOK_FOLDER, log_hook))
             opts["postprocessor_hooks"] = [_make_collector(collected)]
-
+            start_ts = time.time()
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
-                return _playlist_result(info, mode, collected)
-
+            if not collected:
+                collected = _scan_new_files(start_ts)
+            return _playlist_result(info, mode, collected)
         except Exception as e:
             last_error = str(e)
             if any(x in last_error for x in [
-                "Unsupported URL","account is private",
-                "This video is unavailable","does not exist",
+                "Unsupported URL", "account is private",
+                "This video is unavailable", "does not exist",
             ]):
                 break
-    raise Exception(last_error)
+    raise Exception(_friendly_error(last_error))
 
 
-def download_generic_video(url: str, mode: str, quality_or_fmt: str,
-                           progress_hook: Optional[Callable] = None) -> dict:
+def download_generic_video(
+    url: str, mode: str, quality_or_fmt: str,
+    progress_hook: Optional[Callable] = None,
+    log_hook: Optional[Callable] = None,
+) -> dict:
     ea        = {"youtube": {"js_runtimes": ["nodejs"]}}
     collected = []
-    opts      = (
-        build_audio_opts(quality_or_fmt, progress_hook, ea, None, single=True)
-        if mode == "audio" else
-        build_video_opts(quality_or_fmt, progress_hook, ea, None, single=True)
-    )
+    opts = (build_audio_opts(quality_or_fmt, progress_hook, ea, None, True, log_hook)
+            if mode == "audio" else
+            build_video_opts(quality_or_fmt, progress_hook, ea, None, True, log_hook))
     opts["postprocessor_hooks"] = [_make_collector(collected)]
 
+    start_ts = time.time()
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        return _playlist_result(info, mode, collected)
+    if not collected:
+        collected = _scan_new_files(start_ts)
+    return _playlist_result(info, mode, collected)
 
 
 def _get_filename(r: requests.Response, url: str) -> str:
     cd = r.headers.get("Content-Disposition", "")
+    fname = ""
     if "filename=" in cd:
         fname = cd.split("filename=")[-1].strip().strip('"\'').split(";")[0].strip()
-        if fname:
-            return fname
-    fname = url.split("?")[0].rstrip("/").split("/")[-1]
-    if not fname or "." not in fname:
-        ct  = r.headers.get("Content-Type","").split(";")[0].strip()
-        ext = mimetypes.guess_extension(ct) or ""
-        ext = ext.replace(".jpe",".jpg")
-        fname = (fname or "download") + ext
-    return fname or "download"
+    if not fname:
+        fname = url.split("?")[0].rstrip("/").split("/")[-1]
+        if not fname or "." not in fname:
+            ct  = r.headers.get("Content-Type", "").split(";")[0].strip()
+            ext = (mimetypes.guess_extension(ct) or "").replace(".jpe", ".jpg")
+            fname = (fname or "download") + ext
+    # the name comes from the server, so keep only the last path segment
+    fname = safe_name(fname.replace("\\", "/").split("/")[-1])
+    return fname if fname not in ("", ".", "..") else "download"
 
 
 def download_file(url: str, progress_hook: Optional[Callable] = None) -> dict:
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "*/*", "Accept-Encoding": "identity"}
     proxies = {"http": PROXY, "https": PROXY} if PROXY else None
-    r = requests.get(url, stream=True, headers=headers, timeout=60, proxies=proxies)
-    r.raise_for_status()
-    if "text/html" in r.headers.get("Content-Type", ""):
-        raise Exception("Server returned an HTML page instead of a file.")
-    filename   = _get_filename(r, url)
-    path       = os.path.join(DOWNLOAD_DIR, filename)
-    total      = int(r.headers.get("Content-Length", 0))
-    downloaded = 0
-    with open(path, "wb") as f:
-        for chunk in r.iter_content(chunk_size=65536):
-            if chunk:
-                f.write(chunk)
-                downloaded += len(chunk)
-                if progress_hook and total:
-                    progress_hook({
-                        "status":           "downloading",
-                        "downloaded_bytes": downloaded,
-                        "total_bytes":      total,
-                        "percent":          round(downloaded / total * 100, 1),
-                        "track_info":       "",
-                    })
+    with requests.get(url, stream=True, headers=headers, timeout=REQUEST_TIMEOUT, proxies=proxies) as r:
+        r.raise_for_status()
+        if "text/html" in r.headers.get("Content-Type", ""):
+            raise Exception("Server returned an HTML page instead of a file.")
+        filename   = _get_filename(r, url)
+        path       = os.path.join(DOWNLOAD_DIR, filename)
+        total      = int(r.headers.get("Content-Length", 0))
+        downloaded = 0
+        with open(path, "wb") as f:
+            for chunk in r.iter_content(chunk_size=CHUNK_SIZE):
+                if chunk:
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_hook and total:
+                        progress_hook({
+                            "status":           "downloading",
+                            "downloaded_bytes": downloaded,
+                            "total_bytes":      total,
+                            "percent":          round(downloaded / total * 100, 1),
+                            "track_info":       "",
+                        })
     return {"status": "done", "type": "file", "title": filename, "files": [filename]}
 
 
 def preview_url(url: str) -> dict:
     opts = {
-        "quiet":         True,
-        "noplaylist":    False,
-        "playlistend":   1,
-        "js_runtimes":   {"node": {}},
-        "remote_components": {"ejs:github"},
-        "extractor_args": {
-            "youtube": {"player_client": ["web"], "js_runtimes": ["nodejs"]},
-        },
+        "quiet":          True,
+        "noplaylist":     False,
+        "playlistend":    1,
+        "extractor_args": {"youtube": {"player_client": ["web"], "js_runtimes": ["nodejs"]}},
+        **_engine_opts(),
     }
-    if _has_cookies():
-        opts["cookiefile"] = _cookies_path()
-    if PROXY:
-        opts["proxy"] = PROXY
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if info is None:
@@ -490,26 +620,31 @@ def preview_url(url: str) -> dict:
 
 
 def get_storage_info() -> dict:
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     files = []
     total_bytes = 0
     try:
-        for root, _dirs, filenames in os.walk(DOWNLOAD_DIR):
+        for root, _, filenames in os.walk(DOWNLOAD_DIR):
             for name in sorted(filenames):
                 path = os.path.join(root, name)
                 if os.path.isfile(path):
                     size = os.path.getsize(path)
                     total_bytes += size
-                    rel = os.path.relpath(path, DOWNLOAD_DIR)
-                    files.append({"name": rel, "size": size})
+                    files.append({"name": os.path.relpath(path, DOWNLOAD_DIR), "size": size})
     except OSError as exc:
         log.warning("[WARN] storage scan incomplete: folder=%s error=%s", DOWNLOAD_DIR, exc)
     files.sort(key=lambda f: f["name"].lower())
-    disk = shutil.disk_usage(DOWNLOAD_DIR)
+    try:
+        disk = shutil.disk_usage(DOWNLOAD_DIR)
+        disk_free, disk_total = disk.free, disk.total
+    except OSError as exc:
+        log.warning("[WARN] disk usage unavailable: folder=%s error=%s", DOWNLOAD_DIR, exc)
+        disk_free, disk_total = 0, 1
     return {
         "files":       files,
         "total_bytes": total_bytes,
-        "disk_free":   disk.free,
-        "disk_total":  disk.total,
+        "disk_free":   disk_free,
+        "disk_total":  disk_total,
         "folder":      DOWNLOAD_DIR,
     }
 
@@ -520,32 +655,35 @@ def download(
     quality: str = "best",
     audio_fmt: str = "mp3",
     progress_hook: Optional[Callable] = None,
+    log_hook: Optional[Callable] = None,
 ) -> dict:
-    kind           = detect_type(url)
+    kind = detect_type(url)
     if kind == "probe":
-        kind       = probe_url(url)
+        kind = probe_url(url)
     url_lower      = url.lower()
     quality_or_fmt = audio_fmt if mode == "audio" else quality
+
+    if log_hook:
+        log_hook(f"URL type detected: {kind}")
 
     if kind == "file":
         try:
             return download_file(url, progress_hook)
         except Exception as e:
-            return {"status": "error", "message": str(e)}
+            return {"status": "error", "message": _friendly_error(str(e))}
 
     if kind in ("video", "ydlp"):
         try:
             if "youtu" in url_lower:
-                return download_youtube(url, mode, quality_or_fmt, progress_hook)
-            elif "tiktok.com" in url_lower:
-                return download_tiktok(url, mode, quality_or_fmt, progress_hook)
-            else:
-                return download_generic_video(url, mode, quality_or_fmt, progress_hook)
+                return download_youtube(url, mode, quality_or_fmt, progress_hook, log_hook)
+            if "tiktok.com" in url_lower:
+                return download_tiktok(url, mode, quality_or_fmt, progress_hook, log_hook)
+            return download_generic_video(url, mode, quality_or_fmt, progress_hook, log_hook)
         except Exception as e:
             try:
                 return download_file(url, progress_hook)
             except Exception as fallback_exc:
                 log.warning("[WARN] direct download fallback failed: error=%s", fallback_exc)
-                return {"status": "error", "message": str(e)}
+                return {"status": "error", "message": _friendly_error(str(e))}
 
     return {"status": "error", "message": "Unrecognised URL."}

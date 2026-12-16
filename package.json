@@ -1,0 +1,99 @@
+{
+  "name": "downlink",
+  "version": "2.0.0",
+  "description": "Download anything, from anywhere.",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux",
+    "pack-backend": "cd backend && pyinstaller downlink-backend.spec",
+    "test": "python -m pytest tests"
+  },
+  "build": {
+    "appId": "com.downlink.app",
+    "productName": "Downlink",
+    "copyright": "Copyright 2026 Downlink",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "DICKENSOKOTH",
+        "repo": "downlink"
+      }
+    ],
+    "files": [
+      "electron/**/*",
+      "frontend/**/*",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "backend/dist/downlink-backend.exe",
+        "to": "backend/downlink-backend.exe"
+      },
+      {
+        "from": "frontend",
+        "to": "frontend"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icons/icon.ico",
+      "artifactName": "Downlink-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "electron/icons/icon.icns",
+      "category": "public.app-category.utilities"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icons",
+      "category": "Utility"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Downlink",
+      "uninstallDisplayName": "Downlink",
+      "include": "build/installer.nsh",
+      "license": "build/license.txt"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.1.0"
+  },
+  "devDependencies": {
+    "electron": "^44.1.0",
+    "electron-builder": "^26.15.3"
+  }
+}

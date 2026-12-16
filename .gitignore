@@ -1,47 +1,27 @@
+# secrets and local data
 .env
-.venv
+cookies.txt
+cookies.txt.*
+
+# python
+.venv/
+venv/
 __pycache__/
 *.pyc
-*.pyo 
-*.pyd
-.Python
-env/
-venv/
-ENV/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info
-.installed.cfg
-*.egg
-MANIFEST
-*.log
-
-# PyCharm
-.idea/
-# VS Code
-.vscode/
-
-# Jupyter Notebook
-.ipynb_checkpoints  
-
-# macOS
-.DS_Store
-# Windows
-Thumbs.db
-# Other
-*.swp
-*.swo
-cookies.txt
-
 .pytest_cache/
+
+# node
+node_modules/
+
+# build output (build/ at the repo root holds installer resources and is tracked)
+/dist/
+/backend/build/
+/backend/dist/
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
