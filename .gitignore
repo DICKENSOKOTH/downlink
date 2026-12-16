@@ -42,5 +42,6 @@ Thumbs.db
 # Other
 *.swp
 *.swo
-cokies.txt
+cookies.txt
 
+.pytest_cache/
