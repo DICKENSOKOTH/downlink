@@ -75,7 +75,7 @@ The file is stored in your user profile with owner-only permissions and is never
 
 ## Build it yourself
 
-You need Node.js 18 or newer and Python 3.10 or newer.
+You need Node.js 22 or newer and Python 3.10 or newer.
 
 ```
 npm install

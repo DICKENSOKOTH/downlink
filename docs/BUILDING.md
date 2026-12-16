@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 18 or newer
+- Node.js 22 or newer (the release workflow builds with Node.js 26)
 - Python 3.10 or newer
 - ffmpeg is bundled through `imageio-ffmpeg`, and the JavaScript runtime for YouTube is Electron itself; no system install of either is needed
 

@@ -22,7 +22,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Open folder action on the download-complete toast.
 - Per-job activity log counters, so parallel downloads no longer skip or repeat lines.
 - Activity log levels `[INFO]`, `[WARN]`, `[ERROR]`, `[OK]` and `[FAIL]`, colored by level in the interface.
-- Linux AppImage build, and a release workflow that builds the Windows installer and the Linux AppImage on GitHub.
+- Linux AppImage build, and a release workflow that builds the Windows installer and the Linux AppImage on GitHub with Node.js 26 and actions pinned to commit hashes.
 - `npm run clean`; every build script now cleans first so an old engine cannot be packaged.
 - `backend/requirements.txt` and `backend/requirements-dev.txt`.
 - `.env.example` and `docs/BUILDING.md`.
