@@ -1,4 +1,4 @@
-# Fetchr — Project Documentation
+# Fetchr - Project Documentation
 
 Version 1.0.0
 
@@ -92,13 +92,13 @@ and any production domain without code changes.
 
 ### Backend
 - Python 3.10+
-- FastAPI — async web framework and API
-- uvicorn[standard] — ASGI server with WebSocket support
-- yt-dlp[default] — download engine with yt-dlp-ejs for YouTube signature solving
-- requests — direct HTTP file downloads
-- BeautifulSoup4 — webpage title extraction
-- Node.js — JavaScript runtime for YouTube challenge solving (external dependency)
-- ffmpeg — audio conversion, video remuxing, stream merging (external dependency)
+- FastAPI - async web framework and API
+- uvicorn[standard] - ASGI server with WebSocket support
+- yt-dlp[default] - download engine with yt-dlp-ejs for YouTube signature solving
+- requests - direct HTTP file downloads
+- BeautifulSoup4 - webpage title extraction
+- Node.js - JavaScript runtime for YouTube challenge solving (external dependency)
+- ffmpeg - audio conversion, video remuxing, stream merging (external dependency)
 
 ### Frontend
 - Vanilla HTML5, CSS3, JavaScript (no frameworks, no build step)
@@ -112,19 +112,19 @@ and any production domain without code changes.
 
 ```
 Fetchr/
-├── README.md
-├── DOCUMENTATION.md
-├── backend/
-│   ├── main.py              FastAPI application, routes, job management
-│   ├── downloader.py        Download engine, format logic, folder naming
-│   ├── requirements.txt     Python dependencies
-│   └── cookies.txt          Optional YouTube auth cookies (user-provided)
-└── frontend/
-    ├── index.html           App shell, navigation, format selector UI
-    ├── css/
-    │   └── styles.css       Full design system, layout, components
-    └── js/
-        └── app.js           State management, WebSocket, format selection, UI logic
+|-- README.md
+|-- DOCUMENTATION.md
+|-- backend/
+|   |-- main.py              FastAPI application, routes, job management
+|   |-- downloader.py        Download engine, format logic, folder naming
+|   |-- requirements.txt     Python dependencies
+|   `-- cookies.txt          Optional YouTube auth cookies (user-provided)
+`-- frontend/
+    |-- index.html           App shell, navigation, format selector UI
+    |-- css/
+    |   `-- styles.css       Full design system, layout, components
+    `-- js/
+        `-- app.js           State management, WebSocket, format selection, UI logic
 ```
 
 ---
@@ -241,16 +241,16 @@ Single video downloads bypass folder creation and go directly to DOWNLOAD_DIR.
 - format: quality-specific format string with height ceiling
 - merge_output_format: mp4 or mkv depending on quality
 - remux_video: forces container even on pre-merged files
-- js_runtimes: {"node": {}} — uses Node.js for signature solving
-- remote_components: {"ejs": "github"} — fetches challenge solver on first run
+- js_runtimes: {"node": {}} - uses Node.js for signature solving
+- remote_components: {"ejs": "github"} - fetches challenge solver on first run
 
 **Audio opts:**
-- format: bestaudio/best — always takes the highest quality source
+- format: bestaudio/best - always takes the highest quality source
 - FFmpegExtractAudio postprocessor with the selected codec
 - FFmpegMetadata postprocessor embeds title and artist tags
 
 **Shared opts for all downloads:**
-- ignoreerrors: True — skips failed items in playlists, continues rest
+- ignoreerrors: True - skips failed items in playlists, continues rest
 - retries: 10 with exponential backoff
 - fragment_retries: 10 for broken HLS/DASH streams
 - socket_timeout: 30 seconds per operation
@@ -285,7 +285,7 @@ After a playlist download, _playlist_result() inspects the info dict:
 
 - yt-dlp sets failed entries to None in the entries list
 - Counts succeeded vs failed
-- Returns an honest message: "Downloaded 18/20 — 2 skipped"
+- Returns an honest message: "Downloaded 18/20 - 2 skipped"
 - Returns error only if all items failed
 
 ---
@@ -364,8 +364,9 @@ Response:
 ```
 
 Errors:
-- 400 Bad Request — invalid URL
-- 429 Too Many Requests — rate limit exceeded
+- 400 Bad Request - invalid URL
+- 422 Unprocessable Entity - unsupported mode, quality or audio_fmt
+- 429 Too Many Requests - rate limit exceeded
 
 ---
 
@@ -421,9 +422,9 @@ Response:
 
 Single-page application shell. Contains three views toggled by JavaScript:
 
-- Download view — URL input, format selector, status panel, recent history
-- Queue view — active and recently completed download jobs
-- Files view — searchable table of all files in the download folder
+- Download view - URL input, format selector, status panel, recent history
+- Queue view - active and recently completed download jobs
+- Files view - searchable table of all files in the download folder
 
 No inline scripts or styles. All logic is in app.js and styles.css.
 
@@ -447,8 +448,8 @@ Full design system using CSS custom properties.
 | --red         | #ff4f4f            | Error states             |
 
 **Typography:**
-- Syne — headings, navigation, buttons
-- IBM Plex Mono — URLs, metadata, code, file names
+- Syne - headings, navigation, buttons
+- IBM Plex Mono - URLs, metadata, code, file names
 
 **Responsive breakpoint:** 680px
 Below this width the sidebar collapses to a top navigation bar and
@@ -477,7 +478,7 @@ const S = {
 **Format selector:**
 
 Each format option has a unique element ID. Direct onclick handlers are attached
-to each button individually — no event delegation — to avoid click target
+to each button individually - no event delegation - to avoid click target
 ambiguity from child elements.
 
 setMode(), setVideoQuality(), and setAudioFmt() each update state and toggle
@@ -579,7 +580,7 @@ yt-dlp downloads all tracks, skips unavailable/age-restricted
 progress_hook fires per track
     |
 _playlist_result() inspects entries, counts None entries
-returns "Downloaded 14/14" or "Downloaded 13/14 — 1 skipped"
+returns "Downloaded 14/14" or "Downloaded 13/14 - 1 skipped"
     |
 Frontend shows result message
 ```
@@ -656,11 +657,11 @@ skip_unavailable_fragments: True handles HLS and DASH streams where individual
 segments may be missing or return 404.
 
 Retry behaviour:
-- retries: 10 — each file retried up to 10 times
-- fragment_retries: 10 — each stream segment retried up to 10 times
+- retries: 10 - each file retried up to 10 times
+- fragment_retries: 10 - each stream segment retried up to 10 times
 - retry_sleep_functions use exponential backoff: 1s, 2s, 4s, 8s, 16s...
-- socket_timeout: 30 — connection attempts time out after 30 seconds
-- file_access_retries: 5 — filesystem write retries
+- socket_timeout: 30 - connection attempts time out after 30 seconds
+- file_access_retries: 5 - filesystem write retries
 
 Playlist track numbering uses %(playlist_index)s in the output template so
 tracks stay in album order regardless of download speed variation.
@@ -688,7 +689,7 @@ WebSocket errors silently fall back to polling so users are never blocked by
 proxy or firewall issues.
 
 "Job not found" responses from the WebSocket or polling endpoint are ignored
-silently — this occurs when the WebSocket closes cleanly after a completed
+silently - this occurs when the WebSocket closes cleanly after a completed
 job and the last poll arrives a fraction of a second later.
 
 HTTP 429 from the rate limiter shows a user-readable message.
@@ -698,10 +699,10 @@ HTTP 400 for invalid URLs shows the validation message from the server.
 
 ## 12. Security
 
-**Rate limiting:** 10 downloads per IP per hour prevents abuse.
+**Rate limiting:** 50 requests per IP per hour prevents abuse.
 
 **URL validation:** Only http:// and https:// URLs are accepted. The server
-never executes the URL as a shell command — it is passed directly to the
+never executes the URL as a shell command - it is passed directly to the
 yt-dlp Python API.
 
 **HTML injection prevention:** All user-provided strings rendered in the
@@ -713,12 +714,15 @@ never opens or executes downloaded content.
 **cookies.txt:** The file is read-only by the application. Store it with
 appropriate filesystem permissions on the server (chmod 600).
 
-**CORS:** Currently set to allow all origins for development convenience.
-For production restrict this to your actual frontend domain in main.py:
+**CORS:** No CORS middleware is installed. The frontend is served by the same
+origin as the API, so cross-origin requests are denied by the browser.
 
-```python
-allow_origins=["https://yourdomain.com"]
-```
+**Input validation:** mode, quality and audio_fmt are validated against fixed
+value sets; other values are rejected with HTTP 422. Job ids in /waiting and
+/download-queue must be UUIDs, otherwise the server returns HTTP 400.
+
+**Path containment:** File paths from the client are resolved against the
+download folder and rejected with HTTP 400 when they fall outside it.
 
 **Static file serving:** The StaticFiles mount is added last after all API
 routes to prevent it from intercepting API requests.

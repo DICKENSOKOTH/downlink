@@ -9,17 +9,17 @@ Built with FastAPI, WebSockets, and yt-dlp.
 
 ```
 Fetchr/
-├── backend/
-│   ├── main.py
-│   ├── downloader.py
-│   ├── requirements.txt
-│   └── cookies.txt          (optional, see Cookie Authentication section)
-└── frontend/
-    ├── index.html
-    ├── css/
-    │   └── styles.css
-    └── js/
-        └── app.js
+|-- backend/
+|   |-- main.py
+|   |-- downloader.py
+|   |-- requirements.txt
+|   `-- cookies.txt          (optional, see Cookie Authentication section)
+`-- frontend/
+    |-- index.html
+    |-- css/
+    |   `-- styles.css
+    `-- js/
+        `-- app.js
 ```
 
 ---
@@ -203,14 +203,14 @@ Playlists and albums are organised into named subfolders:
 
 ```
 Fetchr/
-├── WHAT HAPPENED TO THE STREETS - 21 SAVAGE/
-│   ├── 01 - track name.flac
-│   ├── 02 - track name.flac
-│   └── ...
-├── Thriller - Michael Jackson/
-│   ├── 01 - track name.mp3
-│   └── ...
-└── single-video.mp4
+|-- WHAT HAPPENED TO THE STREETS - 21 SAVAGE/
+|   |-- 01 - track name.flac
+|   |-- 02 - track name.flac
+|   `-- ...
+|-- Thriller - Michael Jackson/
+|   |-- 01 - track name.mp3
+|   `-- ...
+`-- single-video.mp4
 ```
 
 ---
@@ -327,9 +327,20 @@ server {
 
 ---
 
+## Tests
+
+```
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests
+```
+
+Tests run against a temporary home folder and never touch the real download folder.
+
+---
+
 ## Rate Limiting
 
-Each IP address is limited to 10 downloads per hour.
+Each IP address is limited to 50 requests per hour.
 Exceeding this returns HTTP 429 with a clear message.
 
 ---
