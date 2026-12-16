@@ -166,7 +166,6 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
 .log-line.ok   { color: var(--green); }
 .log-empty { color: var(--text-3); font-size: 11px; }
 
-.list-section { }
 .list-header  { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .list-heading { font-size: 10px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .09em; }
 .list-actions { display: flex; gap: 10px; }
