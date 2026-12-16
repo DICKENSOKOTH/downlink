@@ -52,6 +52,7 @@ All variables are optional except the token. See `.env.example`.
 | `DOWNLINK_DATA_DIR` | Folder for cookies.txt | per-user application data |
 | `DOWNLINK_JS_RUNTIME` | Node-compatible executable for yt-dlp | search `PATH` for `node` |
 | `DOWNLINK_VERSION` | Version reported by `/health` | `dev` |
+| `DOWNLINK_FRAGMENTS` | Fragments downloaded at once for segmented streams (1 to 16); an invalid value stops the engine at startup | `4` |
 | `DOWNLINK_PROXY` | Proxy for yt-dlp and direct downloads | none |
 
 ## API

@@ -182,10 +182,19 @@ class FakeYoutubeDL:
             return {"title": "T"}
         client = self.opts.get("extractor_args", {}).get("youtube", {}).get("player_client")
         FakeYoutubeDL.attempts.append(client)
-        return None if client is None else {"title": "T"}
+        if client is None:
+            return None
+        saved = os.path.join(dl.DOWNLOAD_DIR, "T.mp4")
+        os.makedirs(dl.DOWNLOAD_DIR, exist_ok=True)
+        Path(saved).write_bytes(b"x")
+        return {"title": "T", "requested_downloads": [{"filepath": saved}]}
 
 
 class TestYoutubeClientFallback:
+    @pytest.fixture(autouse=True)
+    def own_downloads_folder(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path / "dl"))
+
     def test_retries_with_the_next_client_when_one_finds_no_formats(self, monkeypatch):
         FakeYoutubeDL.attempts = []
         monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", FakeYoutubeDL)
@@ -193,7 +202,7 @@ class TestYoutubeClientFallback:
         result = dl.download_youtube("https://youtu.be/abc", "video", "720p", None, logs.append)
         assert result["status"] == "done"
         assert FakeYoutubeDL.attempts == [None, ["mweb"]]
-        assert not any("[OK]" in line for line in logs)
+        assert logs[-1] == "[OK] Download complete: 1 file(s)"
 
     def test_reports_a_clear_error_when_every_client_finds_nothing(self, monkeypatch):
         class Empty(FakeYoutubeDL):
@@ -216,6 +225,96 @@ class TestYoutubeClientFallback:
         monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Spy)
         dl.download_youtube("https://www.youtube.com/watch?v=abc&list=RDabc", "video", "720p")
         assert seen and all(seen)
+
+
+class TestFragmentSetting:
+    @pytest.mark.parametrize("raw,expected", [(None, 4), ("", 4), ("1", 1), ("4", 4), ("16", 16), ("08", 8)])
+    def test_accepts_unset_and_in_range_values(self, raw, expected):
+        assert dl.fragment_setting(raw) == expected
+
+    @pytest.mark.parametrize("raw", ["0", "17", "-1", "4.5", "abc", " 4", "4 ", "1e1", "99999999999"])
+    def test_refuses_values_outside_one_to_sixteen_or_not_whole_numbers(self, raw):
+        with pytest.raises(RuntimeError, match="DOWNLINK_FRAGMENTS"):
+            dl.fragment_setting(raw)
+
+    def test_refuses_non_ascii_digits(self):
+        with pytest.raises(RuntimeError):
+            dl.fragment_setting("\u0664")
+
+    def test_every_download_uses_the_configured_fragment_count(self, monkeypatch):
+        monkeypatch.setattr(dl, "FRAGMENTS", 6)
+        assert dl.build_video_opts("720p", None)["concurrent_fragment_downloads"] == 6
+        assert dl.build_audio_opts("mp3", None)["concurrent_fragment_downloads"] == 6
+
+    def test_default_is_four_fragments(self):
+        assert dl.FRAGMENTS == 4
+
+
+class TestNothingSaved:
+    @pytest.fixture(autouse=True)
+    def own_downloads_folder(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path / "dl"))
+
+    def test_a_client_that_swallows_its_error_and_saves_nothing_falls_through_to_the_next(self, monkeypatch):
+        class FailsFirst(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                client = self.opts.get("extractor_args", {}).get("youtube", {}).get("player_client")
+                if download and client is None:
+                    FakeYoutubeDL.attempts.append(client)
+                    return {"title": "T"}
+                return super().extract_info(url, download)
+
+        FakeYoutubeDL.attempts = []
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", FailsFirst)
+        result = dl.download_youtube("https://youtu.be/abc", "video", "720p")
+        assert result["status"] == "done"
+        assert result["files"] == ["T.mp4"]
+        assert FakeYoutubeDL.attempts == [None, ["mweb"]]
+
+    def test_reports_failure_when_every_client_saves_nothing(self, monkeypatch):
+        class SavesNothing(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                return {"title": "T"}
+
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", SavesNothing)
+        with pytest.raises(Exception, match="Nothing was saved"):
+            dl.download_youtube("https://youtu.be/abc", "video", "720p")
+
+    def test_a_file_that_already_exists_still_counts_as_saved(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        existing = tmp_path / "T.mp4"
+        existing.write_bytes(b"x")
+        result = dl._playlist_result({"title": "T", "requested_downloads": [{"filepath": str(existing)}]}, "video", [])
+        assert result == {"status": "done", "type": "video", "title": "T", "files": ["T.mp4"]}
+
+    def test_a_reported_file_that_is_missing_does_not_count(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        info = {"title": "T", "requested_downloads": [{"filepath": str(tmp_path / "gone.mp4")}]}
+        assert dl._playlist_result(info, "video", [])["status"] == "error"
+
+    def test_a_reported_file_outside_the_downloads_folder_does_not_count(self, tmp_path, monkeypatch):
+        folder = tmp_path / "dl"
+        folder.mkdir()
+        outside = tmp_path / "other.mp4"
+        outside.write_bytes(b"x")
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(folder))
+        info = {"title": "T", "requested_downloads": [{"filepath": str(outside)}]}
+        assert dl._playlist_result(info, "video", [])["status"] == "error"
+
+    def test_a_playlist_that_saved_nothing_is_an_error_not_a_success(self):
+        info = {"title": "P", "entries": [{"title": "a"}, {"title": "b"}]}
+        result = dl._playlist_result(info, "video", [])
+        assert result["status"] == "error"
+        assert "Nothing was saved" in result["message"]
+
+    def test_a_playlist_with_saved_files_reports_the_counts(self):
+        info = {"title": "P", "entries": [{"title": "a"}, None]}
+        result = dl._playlist_result(info, "video", ["P/01 - a.mp4"])
+        assert result["status"] == "done"
+        assert result["message"] == "Downloaded 1 of 2 - 1 skipped"
+
+    def test_a_successful_download_is_unchanged(self):
+        assert dl._playlist_result({"title": "T"}, "audio", ["T.mp3"])["files"] == ["T.mp3"]
 
 
 class TestCancellation:

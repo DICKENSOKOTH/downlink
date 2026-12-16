@@ -68,11 +68,27 @@ AUDIO_FORMAT_MAP = {
 }
 
 CHUNK_SIZE      = 65536
+FRAGMENTS_MIN     = 1
+FRAGMENTS_MAX     = 16
+FRAGMENTS_DEFAULT = 4
 REQUEST_TIMEOUT = 60
 PROBE_TIMEOUT   = 10
 PLAYLIST_MAX    = 9999
 NO_FORMATS_MESSAGE = "No video formats were found for this link."
+NOTHING_SAVED_MESSAGE = "Nothing was saved from this link. Open the activity log to see why, then retry."
 MIX_PREFIX      = "RD"
+
+
+def fragment_setting(raw: Optional[str]) -> int:
+    """Return the number of fragments to download at once, from DOWNLINK_FRAGMENTS."""
+    if raw is None or raw == "":
+        return FRAGMENTS_DEFAULT
+    if not raw.isascii() or not raw.isdigit() or not FRAGMENTS_MIN <= int(raw) <= FRAGMENTS_MAX:
+        raise RuntimeError(f"DOWNLINK_FRAGMENTS must be a whole number from {FRAGMENTS_MIN} to {FRAGMENTS_MAX}.")
+    return int(raw)
+
+
+FRAGMENTS = fragment_setting(os.environ.get("DOWNLINK_FRAGMENTS"))
 
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -261,6 +277,7 @@ def _base_opts(progress_hook: Optional[Callable], log_hook: Optional[Callable] =
         "socket_timeout":             30,
         "retries":                    5,
         "fragment_retries":           5,
+        "concurrent_fragment_downloads": FRAGMENTS,
         "retry_sleep_functions": {
             "http":     lambda n: min(2 ** n, 16),
             "fragment": lambda n: min(2 ** n, 16),
@@ -383,12 +400,28 @@ def _make_collector(collected: list) -> Callable[[dict], None]:
     return _pp_hook
 
 
+def _reported_files(info: dict) -> list:
+    """List the files yt-dlp says it produced that exist in the downloads folder, including ones it skipped as already saved."""
+    found = []
+    for item in [info, *(e for e in info.get("entries") or [] if e)]:
+        for produced in item.get("requested_downloads") or []:
+            path = produced.get("filepath")
+            if not path or not os.path.isfile(path):
+                continue
+            rel = os.path.relpath(path, DOWNLOAD_DIR)
+            if not rel.startswith("..") and rel not in found:
+                found.append(rel)
+    return found
+
+
 def _playlist_result(info: Optional[dict], mode: str, collected: list) -> dict:
     if info is None:
         return {"status": "error",
                 "message": "yt-dlp returned no data. The content may be private or unavailable."}
-    files = collected[:]
+    files = collected[:] or _reported_files(info)
     if not info.get("entries"):
+        if not files:
+            return {"status": "error", "message": NOTHING_SAVED_MESSAGE}
         return {"status": "done", "type": mode, "title": info.get("title", "video"), "files": files}
     entries   = list(info["entries"])
     total     = len(entries)
@@ -398,6 +431,8 @@ def _playlist_result(info: Optional[dict], mode: str, collected: list) -> dict:
     if succeeded == 0:
         return {"status": "error",
                 "message": f"All {total} tracks failed. Upload cookies in Settings if this is a private playlist."}
+    if not files:
+        return {"status": "error", "message": NOTHING_SAVED_MESSAGE}
     msg = f"Downloaded {succeeded} of {total}" + (f" - {failed} skipped" if failed else "")
     return {"status": "done", "type": mode, "title": title, "message": msg, "files": files}
 
@@ -518,7 +553,9 @@ def download_youtube(
                 raise RuntimeError(NO_FORMATS_MESSAGE)
 
             if not collected:
-                collected = _scan_new_files(start_ts)
+                collected = _scan_new_files(start_ts) or _reported_files(info)
+            if not collected:
+                raise RuntimeError(NOTHING_SAVED_MESSAGE)
 
             # drops intermediate files such as the .webm left before conversion
             expected_ext = AUDIO_FORMAT_MAP.get(quality_or_fmt, AUDIO_FORMAT_MAP["mp3"])[2]
@@ -528,8 +565,7 @@ def download_youtube(
                     collected = matched
 
             if log_hook:
-                log_hook(f"[OK] Download complete: {len(collected)} file(s)" if collected
-                         else "[WARN] Finished, but no new files were written")
+                log_hook(f"[OK] Download complete: {len(collected)} file(s)")
 
             return _playlist_result(info, mode, collected)
 

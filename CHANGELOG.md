@@ -56,6 +56,9 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Redesign the interface with a design system: spacing and type scales, light, dark and system themes, one accent color, one icon sprite of official Lucide icons, keyboard focus states, a confirm dialog instead of the browser prompt, and a single download list that replaces the Download, Queue and Recent views. Pages are Downloads, Library and Settings. Green and red appear only for success and failure.
 - Update controls appear only when the engine can update itself; packaged builds hide them. `/health` reports `ytdlp` and `can_update`, and Settings shows an About card.
 - Rewrite README and DOCUMENTATION for the desktop app.
+- Ship the engine as a folder instead of a single self-extracting file, and turn off UPX compression. Startup is about twice as fast (0.68 s against 1.49 s on Linux, more on Windows where antivirus scanned the files unpacked on every launch), and UPX-packed programs are flagged by antivirus more often.
+- Download up to four fragments at once for segmented streams (HLS and DASH). A test HLS stream dropped from 26.4 s to 3.8 s; single-file YouTube formats are unchanged. Set `DOWNLINK_FRAGMENTS` (1 to 16) to change it; an invalid value stops the engine at startup.
+- Check the engine every 100 ms at startup instead of every 500 ms.
 
 ### Removed
 
@@ -66,6 +69,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - `DOCUMENTATION.pdf`, which described the hosted app.
 - `backend/cookies.txt` from version control.
 - The Electron `will-download` handler and the `check-update` and `get-downloads-dir` IPC calls.
+- Unused dependencies `beautifulsoup4` and `python-multipart`.
 
 ### Fixed
 
@@ -85,6 +89,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Opening the downloads folder once per file instead of once per finished job.
 - Log ffmpeg errors on merge and audio conversion. The exit code was read before the process was waited on, so the error branch never ran.
 - Treat a sibling folder such as `Downlink2` as outside the download folder. The old `startswith` path check accepted it.
+- A download that wrote no file was reported as complete. YouTube now tries the next client in that case, and any other link is reported as failed with a message to open the activity log. A file that already exists still counts as saved.
 
 ### Security
 
