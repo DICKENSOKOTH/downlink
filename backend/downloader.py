@@ -19,6 +19,7 @@ DOWNLOAD_DIR = os.environ.get("DOWNLINK_DOWNLOAD_DIR") or str(Path.home() / "Dow
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 PROXY: Optional[str] = os.environ.get("DOWNLINK_PROXY") or None
+JS_RUNTIME: Optional[str] = os.environ.get("DOWNLINK_JS_RUNTIME") or None
 
 TIKTOK_FOLDER          = "TikTok"
 YOUTUBE_SINGLES_FOLDER = "YouTube"
@@ -99,15 +100,12 @@ def has_cookies() -> bool:
 
 
 def _find_ffmpeg() -> Optional[str]:
-    found = shutil.which("ffmpeg")
-    if found:
-        return found
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except (ImportError, RuntimeError) as exc:
-        log.warning("[WARN] ffmpeg not found, conversions will fail: error=%s", exc)
-        return None
+        log.warning("[WARN] bundled ffmpeg unavailable, trying PATH: error=%s", exc)
+        return shutil.which("ffmpeg")
 
 
 FFMPEG = _find_ffmpeg()
@@ -117,7 +115,7 @@ def _friendly_error(raw: str) -> str:
     """Turn yt-dlp's raw errors into plain, actionable messages."""
     r = raw.lower()
     if "ffmpeg" in r and ("not found" in r or "not installed" in r):
-        return "ffmpeg was not found. Reinstall Downlink or install ffmpeg and try again."
+        return "ffmpeg was not found. Reinstall Downlink and try again."
     if "sign in" in r or "bot" in r or "cookies" in r:
         return (
             "YouTube requires authentication. "
@@ -218,7 +216,7 @@ class _YtdlpLogger:
 
 
 def _engine_opts() -> dict:
-    opts = {"js_runtimes": {"node": {}}, "remote_components": {"ejs:github"}}
+    opts = {"js_runtimes": {"node": {"path": JS_RUNTIME} if JS_RUNTIME else {}}}
     if has_cookies():
         opts["cookiefile"] = cookies_path()
     if PROXY:
