@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Electron shell that runs a local download engine. The engine and interface from the Downlink prototype are the base; the hardening, tests and documentation from Fetchr are carried over.
+## [2.0.0] - 2026-12-16
+
+The hosted web app is replaced by a desktop app: an Electron shell that runs a local download engine.
 
 ### Added
 
@@ -30,7 +32,7 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 
 ### Changed
 
-- Breaking: renamed from Fetchr to Downlink. The proxy variable `FETCHR_PROXY` is now `DOWNLINK_PROXY`; the history key in local storage is `downlink_history`.
+- Breaking: the proxy variable is now `DOWNLINK_PROXY`, and the history key in local storage is `downlink_history`.
 - Breaking: every request needs the token cookie. Programs other than the Downlink window can no longer call the engine.
 - Breaking: downloads go straight to `Downloads/Downlink` (override with `DOWNLINK_DOWNLOAD_DIR`) and are no longer streamed to the browser.
 - Breaking: `cookies.txt` moved to the per-user data folder (`%APPDATA%\Downlink` on Windows) and is saved without a `.bak` copy. Upload it again in Settings.
@@ -182,9 +184,10 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 - YouTube client name typo.
 - WebSocket error handling.
 
-[Unreleased]: https://github.com/DICKENSOKOTH/Fetchr/compare/v1.3.1...HEAD
-[1.3.1]: https://github.com/DICKENSOKOTH/Fetchr/compare/v1.3.0...v1.3.1
-[1.3.0]: https://github.com/DICKENSOKOTH/Fetchr/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/DICKENSOKOTH/Fetchr/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/DICKENSOKOTH/Fetchr/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/DICKENSOKOTH/Fetchr/releases/tag/v1.0.0
+[Unreleased]: https://github.com/DICKENSOKOTH/downlink/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/DICKENSOKOTH/downlink/compare/v1.3.1...v2.0.0
+[1.3.1]: https://github.com/DICKENSOKOTH/downlink/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/DICKENSOKOTH/downlink/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/DICKENSOKOTH/downlink/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/DICKENSOKOTH/downlink/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/DICKENSOKOTH/downlink/releases/tag/v1.0.0

@@ -2,8 +2,6 @@
 
 Download video, audio and files from YouTube, TikTok, Vimeo and more than 1000 other sites. Downlink is a desktop app: it runs on your own computer and saves files to `Downloads/Downlink`.
 
-Downlink was previously called Fetchr.
-
 ## Features
 
 - Video in best, 4K, 1440p, 1080p and 720p. 4K and 1440p are saved as MKV; the rest as MP4.
