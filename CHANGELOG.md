@@ -47,6 +47,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Replace `@app.on_event("startup")` with a lifespan handler that cancels background tasks on shutdown.
 - Replace `asyncio.get_event_loop()` with `asyncio.get_running_loop()`.
 - Remove banner and section comments from Python, JavaScript, CSS and HTML; reduce remaining comments to one line.
+- Replace the app, tray and installer icons and the sidebar logo with the Lucide `satellite-dish` glyph on a dark tile; the source is `electron/icons/icon.svg`.
 - Rewrite README and DOCUMENTATION for the desktop app.
 
 ### Removed

@@ -45,3 +45,17 @@ Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows
 ## Auto-updates
 
 `package.json` sets `build.publish` to a GitHub repository. Create that repository, then push a release tag; electron-builder writes the update manifest.
+
+## App icons
+
+`electron/icons/icon.svg` is the source: the Lucide `satellite-dish` glyph (ISC license) on a dark tile. Regenerate the rest with ImageMagick after editing it:
+
+```
+cd electron/icons
+magick -background none -density 384 icon.svg -resize 1024x1024 PNG32:icon.png
+magick -background none -density 384 icon.svg -resize 64x64 PNG32:tray.png
+for n in 16 24 32 48 64 128 256; do magick -background none -density 384 icon.svg -resize ${n}x${n} PNG32:/tmp/ico-$n.png; done
+magick /tmp/ico-16.png /tmp/ico-24.png /tmp/ico-32.png /tmp/ico-48.png /tmp/ico-64.png /tmp/ico-128.png /tmp/ico-256.png icon.ico
+```
+
+There is no `icon.icns` for macOS yet; ImageMagick cannot write one.

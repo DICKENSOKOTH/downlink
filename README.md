@@ -103,4 +103,4 @@ Download only content you own, that is in the public domain, or that you have pe
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Release history is in [CHANGELOG.md](CHANGELOG.md).
+MIT. See [LICENSE](LICENSE). The app icon uses a glyph from [Lucide](https://lucide.dev) (ISC license). Release history is in [CHANGELOG.md](CHANGELOG.md).
