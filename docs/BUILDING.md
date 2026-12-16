@@ -24,21 +24,23 @@ npm test
 
 ## Build the installer
 
+Build each platform on that platform. The engine is a PyInstaller executable and is not cross-compiled.
+
 ```
 pip install pyinstaller
-npm run pack-backend
-npm run build
+npm run build:win     # on Windows: dist/Downlink-Setup-<version>.exe
+npm run build:linux   # on Linux: dist/Downlink-<version>.AppImage
 ```
 
-- `npm run pack-backend` creates `backend/dist/downlink-backend.exe` from `backend/downlink-backend.spec`.
-- `npm run build` creates `dist/Downlink-Setup-<version>.exe`. Use `build:mac` or `build:linux` on those systems.
-- Build the Windows installer on Windows; the engine executable is not cross-compiled.
+Each script runs `npm run clean` first, then builds the engine, then the installer, so no output of an earlier build can end up in the package. `npm run clean` removes `dist/`, `backend/dist/` and `backend/build/`.
+
+On Linux, make the AppImage executable and run it. If it fails with a FUSE error, install FUSE 2 (`sudo dnf install fuse-libs`) or run it with `--appimage-extract-and-run`.
 
 After a build, start the app and open the activity log: the line `engine ready` shows the ffmpeg path. If it shows `None`, the bundled ffmpeg is missing and conversions will fail.
 
 ## Build on GitHub (no Windows machine needed)
 
-Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows runner. It runs the tests, builds the engine and the installer, and attaches `Downlink-Setup-<version>.exe` and the update manifest to the GitHub release. You can also start it by hand from the Actions tab.
+Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows and a Linux runner. Each runs the tests, builds the engine and the installer, and attaches the installer and the update manifest to the GitHub release. Starting it by hand from the Actions tab builds the same files without publishing and keeps them as run artifacts.
 
 ## Auto-updates
 

@@ -17,7 +17,7 @@ Downlink was previously called Fetchr.
 
 ## Install
 
-Download `Downlink-Setup-<version>.exe` from the releases page and run it. Nothing else is needed: Python, ffmpeg and the JavaScript runtime that YouTube needs are all inside the app, and downloads work offline of any other service.
+Download the installer for your system from the releases page: `Downlink-Setup-<version>.exe` for Windows or `Downlink-<version>.AppImage` for Linux. Nothing else is needed: Python, ffmpeg and the JavaScript runtime that YouTube needs are all inside the app, and downloads work offline of any other service.
 
 ## Run from source
 
