@@ -32,6 +32,8 @@ npm run build:win     # on Windows: dist/Downlink-Setup-<version>.exe
 npm run build:linux   # on Linux: dist/Downlink-<version>.AppImage
 ```
 
+The engine is built as a folder (`backend/dist/downlink-backend/`) and not as a single self-extracting file, because a single file unpacks about 240 MB on every launch, which doubles startup time and is scanned by antivirus each time. UPX compression is off for the same reason.
+
 Each script runs `npm run clean` first, then builds the engine, then the installer, so no output of an earlier build can end up in the package. `npm run clean` removes `dist/`, `backend/dist/` and `backend/build/`.
 
 On Linux, make the AppImage executable and run it. If it fails with a FUSE error, install FUSE 2 (`sudo dnf install fuse-libs`) or run it with `--appimage-extract-and-run`.

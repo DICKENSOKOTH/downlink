@@ -56,6 +56,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Redesign the interface with a design system: spacing and type scales, light, dark and system themes, one accent color, one icon sprite of official Lucide icons, keyboard focus states, a confirm dialog instead of the browser prompt, and a single download list that replaces the Download, Queue and Recent views. Pages are Downloads, Library and Settings. Green and red appear only for success and failure.
 - Update controls appear only when the engine can update itself; packaged builds hide them. `/health` reports `ytdlp` and `can_update`, and Settings shows an About card.
 - Rewrite README and DOCUMENTATION for the desktop app.
+- Ship the engine as a folder instead of a single self-extracting file, and turn off UPX compression. Startup is about twice as fast (0.68 s against 1.49 s on Linux, more on Windows where antivirus scanned the files unpacked on every launch), and UPX-packed programs are flagged by antivirus more often.
 - Download up to four fragments at once for segmented streams (HLS and DASH). A test HLS stream dropped from 26.4 s to 3.8 s; single-file YouTube formats are unchanged. Set `DOWNLINK_FRAGMENTS` (1 to 16) to change it; an invalid value stops the engine at startup.
 - Check the engine every 100 ms at startup instead of every 500 ms.
 
