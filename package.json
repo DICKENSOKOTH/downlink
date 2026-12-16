@@ -5,11 +5,13 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win",
-    "build:mac": "electron-builder --mac",
-    "build:linux": "electron-builder --linux",
-    "pack-backend": "cd backend && pyinstaller downlink-backend.spec",
-    "test": "python -m pytest tests"
+    "test": "python -m pytest tests",
+    "clean": "node -e \"for (const d of ['dist','backend/dist','backend/build']) require('fs').rmSync(d,{recursive:true,force:true})\"",
+    "pack-backend": "cd backend && pyinstaller --noconfirm --clean downlink-backend.spec",
+    "build": "npm run build:win",
+    "build:win": "npm run clean && npm run pack-backend && electron-builder --win",
+    "build:linux": "npm run clean && npm run pack-backend && electron-builder --linux",
+    "build:mac": "npm run clean && npm run pack-backend && electron-builder --mac"
   },
   "build": {
     "appId": "com.downlink.app",
@@ -33,10 +35,6 @@
     ],
     "extraResources": [
       {
-        "from": "backend/dist/downlink-backend.exe",
-        "to": "backend/downlink-backend.exe"
-      },
-      {
         "from": "frontend",
         "to": "frontend"
       }
@@ -51,7 +49,13 @@
         }
       ],
       "icon": "electron/icons/icon.ico",
-      "artifactName": "Downlink-Setup-${version}.${ext}"
+      "artifactName": "Downlink-Setup-${version}.${ext}",
+      "extraResources": [
+        {
+          "from": "backend/dist/downlink-backend.exe",
+          "to": "backend/downlink-backend.exe"
+        }
+      ]
     },
     "mac": {
       "target": [
@@ -64,7 +68,13 @@
         }
       ],
       "icon": "electron/icons/icon.icns",
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "extraResources": [
+        {
+          "from": "backend/dist/downlink-backend",
+          "to": "backend/downlink-backend"
+        }
+      ]
     },
     "linux": {
       "target": [
@@ -76,7 +86,14 @@
         }
       ],
       "icon": "electron/icons",
-      "category": "Utility"
+      "category": "Utility",
+      "extraResources": [
+        {
+          "from": "backend/dist/downlink-backend",
+          "to": "backend/downlink-backend"
+        }
+      ],
+      "syncDesktopName": true
     },
     "nsis": {
       "oneClick": false,
@@ -95,5 +112,7 @@
   "devDependencies": {
     "electron": "^44.1.0",
     "electron-builder": "^26.15.3"
-  }
+  },
+  "author": "Dickens Okoth",
+  "desktopName": "downlink.desktop"
 }
