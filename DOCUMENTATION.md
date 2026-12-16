@@ -49,6 +49,7 @@ All variables are optional except the token. See `.env.example`.
 | `DOWNLINK_PORT` | Engine port, used when started as an executable | none, required for the executable |
 | `DOWNLINK_DOWNLOAD_DIR` | Downloads folder | `~/Downloads/Downlink` |
 | `DOWNLINK_DATA_DIR` | Folder for cookies.txt | per-user application data |
+| `DOWNLINK_JS_RUNTIME` | Node-compatible executable for yt-dlp | search `PATH` for `node` |
 | `DOWNLINK_VERSION` | Version reported by `/health` | `dev` |
 | `DOWNLINK_PROXY` | Proxy for yt-dlp and direct downloads | none |
 
@@ -115,6 +116,6 @@ See [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md). In
 ## Known limitations
 
 - yt-dlp is bundled in packaged builds and cannot be updated from the app; ship a new release to update it.
-- yt-dlp needs a JavaScript runtime for YouTube; the engine is configured for Node.js, which must be on `PATH`. The solver script is fetched from GitHub on first use.
+- yt-dlp needs a JavaScript runtime for YouTube. Electron starts the engine with `ELECTRON_RUN_AS_NODE=1` and passes its own executable in `DOWNLINK_JS_RUNTIME`, so no Node.js install is needed. The solver scripts come from the bundled `yt-dlp-ejs` package, not from the network.
 - The UI loads its fonts from Google Fonts and shows a fallback font offline.
 - History is kept in the app's local storage and is not shared between devices.

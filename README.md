@@ -15,13 +15,13 @@ Downlink was previously called Fetchr.
 - YouTube cookies upload for age-restricted and private videos.
 - yt-dlp update button, desktop notifications, tray icon and automatic app updates.
 
-## Requirements
+## Install
 
-- Node.js 18 or newer, to run from source. It is also used by yt-dlp to solve YouTube challenges, so it must be installed and on `PATH`.
-- Python 3.10 or newer, to run from source.
-- ffmpeg comes bundled; an ffmpeg already on `PATH` is used first.
+Download `Downlink-Setup-<version>.exe` from the releases page and run it. Nothing else is needed: Python, ffmpeg and the JavaScript runtime that YouTube needs are all inside the app, and downloads work offline of any other service.
 
 ## Run from source
+
+Requires Node.js 18 or newer and Python 3.10 or newer.
 
 ```
 npm install

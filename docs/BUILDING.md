@@ -4,7 +4,7 @@
 
 - Node.js 18 or newer
 - Python 3.10 or newer
-- ffmpeg is bundled through `imageio-ffmpeg`; no system install is needed
+- ffmpeg is bundled through `imageio-ffmpeg`, and the JavaScript runtime for YouTube is Electron itself; no system install of either is needed
 
 ## Run from source
 
@@ -35,6 +35,10 @@ npm run build
 - Build the Windows installer on Windows; the engine executable is not cross-compiled.
 
 After a build, start the app and open the activity log: the line `engine ready` shows the ffmpeg path. If it shows `None`, the bundled ffmpeg is missing and conversions will fail.
+
+## Build on GitHub (no Windows machine needed)
+
+Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows runner. It runs the tests, builds the engine and the installer, and attaches `Downlink-Setup-<version>.exe` and the update manifest to the GitHub release. You can also start it by hand from the Actions tab.
 
 ## Auto-updates
 
