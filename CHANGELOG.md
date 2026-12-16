@@ -14,7 +14,8 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 - Electron desktop shell with a tray icon, hide-on-close, installer (NSIS) and automatic updates from GitHub releases.
 - Per-launch token: Electron generates a random token, stores it as an httpOnly, SameSite=Strict cookie in its own session and passes it to the engine. The engine rejects every HTTP and WebSocket request without it, and refuses to start with a token shorter than 32 characters.
 - Free random port chosen at each launch; the engine binds to `127.0.0.1` only.
-- Bundled ffmpeg through `imageio-ffmpeg`, with the executable located at startup and passed to yt-dlp. A system ffmpeg on `PATH` takes precedence.
+- JavaScript runtime for YouTube from Electron itself (`ELECTRON_RUN_AS_NODE`), so users do not install Node.js, and the solver scripts from the bundled `yt-dlp-ejs` package.
+- Bundled ffmpeg through `imageio-ffmpeg`, with the executable located at startup and passed to yt-dlp. The bundled copy is always preferred; `PATH` is used only if it is missing.
 - Show in folder action in the Files view, with the path checked to stay inside the downloads folder.
 - Open folder action on the download-complete toast.
 - Per-job activity log counters, so parallel downloads no longer skip or repeat lines.
@@ -22,7 +23,7 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 - `backend/requirements.txt` and `backend/requirements-dev.txt`.
 - `.env.example` and `docs/BUILDING.md`.
 - `docs/adr/0001-local-only-engine.md`, the threat model and decision for the local engine.
-- `tests/` with 91 pytest tests covering the token gate, validation, job states, path containment, cookie upload, the yt-dlp update guard and the download helpers.
+- `tests/` with 97 pytest tests covering the token gate, validation, job states, path containment, cookie upload, the yt-dlp update guard and the download helpers.
 - `CHANGELOG.md`.
 
 ### Changed
@@ -33,6 +34,7 @@ Fetchr is now Downlink. The hosted web app is replaced by a desktop app: an Elec
 - Breaking: `cookies.txt` moved to the per-user data folder (`%APPDATA%\Downlink` on Windows) and is saved without a `.bak` copy. Upload it again in Settings.
 - Breaking: `mode`, `quality` and `audio_fmt` are validated against fixed value sets on `/download`. Unsupported values return 422 instead of silently falling back to a default.
 - Force UTF-8 on the engine's standard streams and start it with `PYTHONUTF8=1`, so non-ASCII video titles no longer crash a download on Windows.
+- Stop fetching yt-dlp solver scripts from GitHub on first use (`remote_components`).
 - Replace non-ASCII characters with ASCII in code, interface text, logs and documentation.
 - Reject a cookie upload that is empty, not UTF-8, missing the Netscape header or without cookie lines, and write accepted files atomically with owner-only permissions.
 - Treat an empty `cookies.txt` as absent.
