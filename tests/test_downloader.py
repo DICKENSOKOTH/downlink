@@ -1,0 +1,175 @@
+import os
+from pathlib import Path
+
+import pytest
+import requests
+
+import downloader as dl
+
+
+class FakeResponse:
+    def __init__(self, headers=None):
+        self.headers = headers or {}
+
+
+class TestDetectType:
+    @pytest.mark.parametrize("url,kind", [
+        ("https://example.test/a.pdf", "file"),
+        ("https://example.test/a.MP3?token=1", "file"),
+        ("https://www.youtube.com/watch?v=1", "video"),
+        ("https://youtu.be/abc", "video"),
+        ("https://example.test/live/index.m3u8", "video"),
+        ("https://example.test/page", "probe"),
+    ])
+    def test_classifies_urls(self, url, kind):
+        assert dl.detect_type(url) == kind
+
+
+class TestFilenames:
+    def test_ignores_path_segments_in_a_server_supplied_name(self):
+        r = FakeResponse({"Content-Disposition": 'attachment; filename="../../etc/cron.d/evil"'})
+        assert dl._get_filename(r, "https://example.test/x") == "evil"
+
+    def test_ignores_windows_separators_in_a_server_supplied_name(self):
+        r = FakeResponse({"Content-Disposition": 'attachment; filename="..\\..\\evil.exe"'})
+        assert dl._get_filename(r, "https://example.test/x") == "evil.exe"
+
+    @pytest.mark.parametrize("name", ["..", "."])
+    def test_falls_back_to_a_safe_name(self, name):
+        r = FakeResponse({"Content-Disposition": f'attachment; filename="{name}"'})
+        assert dl._get_filename(r, "https://example.test/").startswith("download")
+
+    def test_uses_the_url_name_when_the_header_is_missing(self):
+        assert dl._get_filename(FakeResponse(), "https://example.test/files/report.pdf?x=1") == "report.pdf"
+
+    def test_guesses_an_extension_from_the_content_type(self):
+        r = FakeResponse({"Content-Type": "image/png"})
+        assert dl._get_filename(r, "https://example.test/image").endswith(".png")
+
+    def test_replaces_characters_windows_cannot_store(self):
+        assert dl.safe_name('a<b>c:d"e|f?g*h') == "a-b-c-d-e-f-g-h"
+
+
+class TestOutputTemplate:
+    def test_playlist_items_are_numbered_inside_their_folder(self):
+        assert dl._outtmpl("Album", False).endswith("/Album/%(playlist_index)s - %(title).100s.%(ext)s")
+
+    def test_single_items_are_not_numbered(self):
+        assert dl._outtmpl("YouTube", True).endswith("/YouTube/%(title).100s.%(ext)s")
+
+    def test_items_without_a_folder_land_in_the_download_root(self):
+        assert dl._outtmpl(None, True) == f"{dl.DOWNLOAD_DIR}/%(title).100s.%(ext)s"
+
+
+class TestRecordOutput:
+    def test_records_a_finished_file_once(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        (tmp_path / "a.mp3").write_bytes(b"x")
+        collected = []
+        event = {"status": "finished", "info_dict": {"filepath": str(tmp_path / "a.mp3")}}
+        dl._record_output(event, collected)
+        dl._record_output(event, collected)
+        assert collected == ["a.mp3"]
+
+    def test_ignores_unfinished_events(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        collected = []
+        dl._record_output({"status": "started", "filename": str(tmp_path / "a.mp3")}, collected)
+        assert collected == []
+
+    def test_ignores_files_outside_the_download_folder(self, tmp_path, monkeypatch):
+        root = tmp_path / "dl"
+        root.mkdir()
+        outside = tmp_path / "outside.mp3"
+        outside.write_bytes(b"x")
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(root))
+        collected = []
+        dl._record_output({"status": "finished", "filename": str(outside)}, collected)
+        assert collected == []
+
+    def test_ignores_files_that_do_not_exist(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        collected = []
+        dl._record_output({"status": "finished", "filename": str(tmp_path / "missing.mp3")}, collected)
+        assert collected == []
+
+
+class TestEngineOptions:
+    def test_points_yt_dlp_at_ffmpeg_when_it_is_known(self, monkeypatch):
+        monkeypatch.setattr(dl, "FFMPEG", "/opt/ffmpeg")
+        assert dl._engine_opts()["ffmpeg_location"] == "/opt/ffmpeg"
+
+    def test_omits_the_ffmpeg_location_when_it_is_unknown(self, monkeypatch):
+        monkeypatch.setattr(dl, "FFMPEG", None)
+        assert "ffmpeg_location" not in dl._engine_opts()
+
+    def test_uses_cookies_only_when_the_file_has_content(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DATA_DIR", str(tmp_path))
+        assert "cookiefile" not in dl._engine_opts()
+        (tmp_path / "cookies.txt").write_text("")
+        assert "cookiefile" not in dl._engine_opts()
+        (tmp_path / "cookies.txt").write_text("# Netscape HTTP Cookie File\n")
+        assert dl._engine_opts()["cookiefile"] == str(tmp_path / "cookies.txt")
+
+    def test_audio_options_use_the_requested_codec(self):
+        opts = dl.build_audio_opts("flac", None)
+        assert opts["postprocessors"][0]["preferredcodec"] == "flac"
+
+    def test_unknown_audio_format_falls_back_to_mp3(self):
+        assert dl.build_audio_opts("nope", None)["postprocessors"][0]["preferredcodec"] == "mp3"
+
+    @pytest.mark.parametrize("quality,container", [("4k", "mkv"), ("1440p", "mkv"), ("1080p", "mp4"), ("best", "mp4")])
+    def test_picks_the_container_for_each_quality(self, quality, container):
+        assert dl.build_video_opts(quality, None)["merge_output_format"] == container
+
+
+class TestFriendlyErrors:
+    @pytest.mark.parametrize("raw,needle", [
+        ("ERROR: Sign in to confirm you are not a bot", "cookies"),
+        ("HTTP Error 429: Too Many Requests", "rate-limiting"),
+        ("Private video", "private"),
+        ("Unsupported URL: x", "not supported"),
+        ("ffmpeg not found", "ffmpeg"),
+    ])
+    def test_translates_known_errors(self, raw, needle):
+        assert needle in dl._friendly_error(raw).lower()
+
+    def test_passes_unknown_errors_through(self):
+        assert dl._friendly_error("something odd") == "something odd"
+
+
+class TestProbe:
+    def test_falls_back_to_yt_dlp_when_the_request_fails(self, monkeypatch):
+        def fail(*a, **k):
+            raise requests.ConnectionError("down")
+
+        monkeypatch.setattr(dl.requests, "head", fail)
+        assert dl.probe_url("https://example.test/x") == "ydlp"
+
+    @pytest.mark.parametrize("headers,kind", [
+        ({"Content-Disposition": "attachment; filename=a.bin"}, "file"),
+        ({"Content-Type": "text/html"}, "ydlp"),
+        ({"Content-Type": "application/zip"}, "file"),
+    ])
+    def test_reads_the_response_headers(self, monkeypatch, headers, kind):
+        monkeypatch.setattr(dl.requests, "head", lambda *a, **k: FakeResponse(headers))
+        assert dl.probe_url("https://example.test/x") == kind
+
+
+class TestStorage:
+    def test_reports_files_sizes_and_folder(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        (tmp_path / "b.mp3").write_bytes(b"12")
+        (tmp_path / "A.mp3").write_bytes(b"1234")
+        info = dl.get_storage_info()
+        assert [f["name"] for f in info["files"]] == ["A.mp3", "b.mp3"]
+        assert info["total_bytes"] == 6
+        assert info["folder"] == str(tmp_path)
+
+    def test_scan_finds_only_recent_files(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        old = tmp_path / "old.mp3"
+        old.write_bytes(b"x")
+        os.utime(old, (1, 1))
+        (tmp_path / "new.mp3").write_bytes(b"x")
+        assert dl._scan_new_files(__import__("time").time() - 5) == ["new.mp3"]

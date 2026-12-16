@@ -3,173 +3,232 @@ import uuid
 from pathlib import Path
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
-from backend import main
+import main
 
-VALID_URL = "https://example.test/video"
+NETSCAPE = "# Netscape HTTP Cookie File\n"
+YT_LINE = ".youtube.com\tTRUE\t/\tTRUE\t0\tNAME\tVALUE\n"
+OTHER_LINE = ".example.test\tTRUE\t/\tTRUE\t0\tNAME\tVALUE\n"
 
 
-def make_done_job(files: list[str], title: str = "album") -> str:
-    job_id = str(uuid.uuid4())
-    main.jobs[job_id] = {"status": "done", "title": title, "files": files, "created_at": time.time()}
-    return job_id
+@pytest.fixture()
+def no_worker(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main, "_run_download", lambda *args: calls.append(args))
+    return calls
+
+
+class TestTokenGate:
+    def test_refuses_requests_without_the_token(self, anonymous_client):
+        assert anonymous_client.get("/health").status_code == 403
+
+    def test_refuses_a_wrong_token(self, anonymous_client):
+        anonymous_client.cookies.set(main.TOKEN_COOKIE, "x" * 48)
+        assert anonymous_client.get("/health").status_code == 403
+
+    def test_refuses_the_frontend_without_the_token(self, anonymous_client):
+        assert anonymous_client.get("/").status_code == 403
+
+    def test_refuses_mutating_calls_without_the_token(self, anonymous_client, no_worker):
+        assert anonymous_client.post("/download", json={"url": "https://example.test/a"}).status_code == 403
+        assert anonymous_client.delete("/files/a.mp3").status_code == 403
+        assert anonymous_client.post("/upload-cookies", content=NETSCAPE + YT_LINE).status_code == 403
+        assert no_worker == []
+
+    def test_refuses_websockets_without_the_token(self, anonymous_client):
+        with pytest.raises(WebSocketDisconnect):
+            with anonymous_client.websocket_connect("/ws/anything"):
+                pass
+
+    def test_serves_requests_with_the_token(self, client):
+        res = client.get("/health")
+        assert res.status_code == 200
+        assert res.json()["status"] == "ok"
+
+    def test_serves_the_frontend_with_the_token(self, client):
+        assert client.get("/").status_code == 200
+
+    def test_refuses_to_start_without_a_strong_token(self, monkeypatch):
+        monkeypatch.setenv("DOWNLINK_TOKEN", "short")
+        with pytest.raises(RuntimeError):
+            main._required_token()
 
 
 class TestDownloadValidation:
-    def test_rejects_unknown_mode(self, client):
-        res = client.post("/download", json={"url": VALID_URL, "mode": "bogus"})
+    @pytest.mark.parametrize("body", [
+        {"mode": "bogus"}, {"quality": "9k"}, {"audio_fmt": "midi"}, {"mode": None},
+    ])
+    def test_rejects_unsupported_options(self, client, no_worker, body):
+        res = client.post("/download", json={"url": "https://example.test/a", **body})
         assert res.status_code == 422
+        assert main.jobs == {}
 
-    def test_rejects_unknown_quality(self, client):
-        res = client.post("/download", json={"url": VALID_URL, "quality": "9k"})
-        assert res.status_code == 422
-
-    def test_rejects_unknown_audio_format(self, client):
-        res = client.post("/download", json={"url": VALID_URL, "audio_fmt": "midi"})
-        assert res.status_code == 422
-
-    @pytest.mark.parametrize("url", ["ftp://example.test/a", "javascript:alert(1)", " , "])
-    def test_rejects_non_http_urls(self, client, url):
+    @pytest.mark.parametrize("url", ["ftp://example.test/a", "javascript:alert(1)", "file:///etc/passwd", " , "])
+    def test_rejects_non_http_urls(self, client, no_worker, url):
         assert client.post("/download", json={"url": url}).status_code == 400
+        assert main.jobs == {}
 
-    def test_rejects_one_bad_url_in_a_list_without_starting_any_job(self, client):
-        res = client.post("/download", json={"url": f"{VALID_URL},ftp://x"})
+    def test_rejects_the_whole_request_when_one_url_is_bad(self, client, no_worker):
+        res = client.post("/download", json={"url": "https://example.test/a,ftp://x"})
         assert res.status_code == 400
         assert main.jobs == {}
 
-    def test_returns_429_once_the_rate_limit_is_used_up(self, client, monkeypatch):
-        monkeypatch.setattr(main, "RATE_LIMIT", 0)
-        res = client.post("/download", json={"url": VALID_URL})
-        assert res.status_code == 429
-        assert main.jobs == {}
-
-
-class TestSchedule:
-    def test_rejects_a_time_in_the_past(self, client):
-        res = client.post("/schedule", json={"url": VALID_URL, "run_at": 1})
-        assert res.status_code == 400
-        assert main.scheduled == {}
-
-    def test_rejects_unknown_quality(self, client):
-        res = client.post("/schedule", json={"url": VALID_URL, "run_at": time.time() + 600, "quality": "9k"})
-        assert res.status_code == 422
-        assert main.scheduled == {}
-
-    def test_accepts_then_cancels_then_reports_not_found(self, client):
-        res = client.post("/schedule", json={"url": VALID_URL, "run_at": time.time() + 600})
-        sched_id = res.json()["sched_id"]
-        assert client.delete(f"/scheduled/{sched_id}").status_code == 200
-        assert client.delete(f"/scheduled/{sched_id}").status_code == 404
-
-
-class TestPageInjection:
-    def test_queue_page_rejects_script_in_job_ids(self, client):
-        res = client.get("/download-queue", params={"jobs": "</script><script>alert(1)</script>"})
-        assert res.status_code == 400
-        assert "<script>alert" not in res.text
-
-    def test_queue_page_rejects_one_bad_id_among_valid_ones(self, client):
-        res = client.get("/download-queue", params={"jobs": f"{uuid.uuid4()},x"})
-        assert res.status_code == 400
-
-    def test_queue_page_rejects_empty_job_list(self, client):
-        assert client.get("/download-queue").status_code == 400
-
-    def test_queue_page_renders_valid_ids_with_ascii_markers_only(self, client):
-        job_id = str(uuid.uuid4())
-        res = client.get("/download-queue", params={"jobs": job_id})
+    def test_starts_one_job_per_url(self, client, no_worker):
+        res = client.post("/download", json={"url": "https://example.test/a, https://example.test/b"})
         assert res.status_code == 200
-        assert job_id in res.text
-        assert res.text.isascii()
+        assert res.json()["count"] == 2
+        assert len(main.jobs) == 2
 
-    def test_waiting_page_rejects_quote_in_job_id(self, client):
-        assert client.get("/waiting/%22%3Balert(1)%3B").status_code == 400
-
-    def test_waiting_page_accepts_uuid(self, client):
-        assert client.get(f"/waiting/{uuid.uuid4()}").status_code == 200
-
-
-class TestPathContainment:
-    @pytest.mark.parametrize("rel", ["/etc/passwd", "../x", "a/../../x", "../Fetchr2/s.txt"])
-    def test_resolver_refuses_paths_outside_the_download_folder(self, rel):
-        assert main.resolve_download_path(rel) is None
-
-    def test_resolver_accepts_nested_paths(self, download_root):
-        assert main.resolve_download_path("a/b.mp3") == str(download_root / "a" / "b.mp3")
-
-    def test_serve_refuses_a_sibling_folder_sharing_the_prefix(self, client, download_root):
-        sibling = Path(str(download_root) + "2")
-        sibling.mkdir(exist_ok=True)
-        (sibling / "s.txt").write_text("secret")
-        res = client.get("/serve/..%2FFetchr2%2Fs.txt")
-        assert res.status_code in (400, 404)
-        assert (sibling / "s.txt").exists()
-
-    def test_delete_refuses_a_sibling_folder_sharing_the_prefix(self, client, download_root):
-        sibling = Path(str(download_root) + "2")
-        sibling.mkdir(exist_ok=True)
-        (sibling / "d.txt").write_text("keep")
-        res = client.delete("/files/..%2FFetchr2%2Fd.txt")
-        assert res.status_code in (400, 404)
-        assert (sibling / "d.txt").exists()
-
-
-class TestServing:
-    def test_serve_streams_then_deletes_file_and_empty_folder(self, client, download_root):
-        folder = download_root / "pl"
-        folder.mkdir(exist_ok=True)
-        (folder / "t.mp3").write_bytes(b"abc")
-        res = client.get("/serve/pl/t.mp3")
-        assert res.status_code == 200
-        assert res.content == b"abc"
-        assert not folder.exists()
-
-    def test_serve_reports_not_found_on_the_second_request(self, client, download_root):
-        (download_root / "once.mp3").write_bytes(b"abc")
-        assert client.get("/serve/once.mp3").status_code == 200
-        assert client.get("/serve/once.mp3").status_code == 404
-
-    def test_serve_keeps_a_folder_that_still_has_files(self, client, download_root):
-        folder = download_root / "keep"
-        folder.mkdir(exist_ok=True)
-        (folder / "a.mp3").write_bytes(b"a")
-        (folder / "b.mp3").write_bytes(b"b")
-        client.get("/serve/keep/a.mp3")
-        assert (folder / "b.mp3").exists()
-
-    def test_serve_job_zips_multiple_files_then_removes_them(self, client, download_root):
-        folder = download_root / "al"
-        folder.mkdir(exist_ok=True)
-        for name in ("1.mp3", "2.mp3"):
-            (folder / name).write_bytes(b"z")
-        job_id = make_done_job(["al/1.mp3", "al/2.mp3"])
-        res = client.get(f"/serve-job/{job_id}")
-        assert res.status_code == 200
-        assert res.headers["content-type"] == "application/zip"
-        assert not folder.exists()
-        assert client.get(f"/serve-job/{job_id}").status_code == 404
-
-    def test_serve_job_returns_404_for_a_job_that_is_not_done(self, client):
-        job_id = str(uuid.uuid4())
-        main.jobs[job_id] = {"status": "downloading", "files": [], "created_at": time.time()}
-        assert client.get(f"/serve-job/{job_id}").status_code == 404
-
-    def test_serve_job_ignores_files_outside_the_download_folder(self, client):
-        job_id = make_done_job(["../../etc/passwd"])
-        assert client.get(f"/serve-job/{job_id}").status_code == 404
-
-    def test_delete_removes_an_existing_file_then_reports_not_found(self, client, download_root):
-        (download_root / "gone.mp3").write_bytes(b"x")
-        assert client.delete("/files/gone.mp3").status_code == 200
-        assert client.delete("/files/gone.mp3").status_code == 404
+    def test_accepts_every_documented_quality_and_audio_format(self, client, no_worker):
+        for quality in ("best", "4k", "1440p", "1080p", "720p"):
+            assert client.post("/download", json={"url": "https://example.test/a", "quality": quality}).status_code == 200
+        for fmt in ("mp3", "flac", "wav", "opus", "aac", "alac"):
+            assert client.post("/download", json={"url": "https://example.test/a", "mode": "audio", "audio_fmt": fmt}).status_code == 200
 
 
 class TestJobs:
     def test_unknown_job_returns_404(self, client):
         assert client.get(f"/job/{uuid.uuid4()}").status_code == 404
 
-    def test_old_jobs_are_dropped(self, client):
-        main.jobs["old"] = {"created_at": 0}
-        main.jobs["new"] = {"created_at": time.time()}
-        main.clean_old_jobs()
-        assert list(main.jobs) == ["new"]
+    def test_reports_a_queued_job(self, client, no_worker):
+        job_id = client.post("/download", json={"url": "https://example.test/a"}).json()["job_ids"][0]
+        job = client.get(f"/job/{job_id}").json()
+        assert job["status"] == "queued"
+        assert job["log"] == []
+
+    def test_a_crashing_download_ends_as_an_error_without_leaking_the_exception(self, client, monkeypatch):
+        def boom(*args, **kwargs):
+            raise RuntimeError("secret internal detail")
+
+        monkeypatch.setattr(main, "download", boom)
+        main.jobs["j"] = {"status": "queued", "log": [], "created_at": time.time()}
+        main._run_download("j", "https://example.test/a", "video", "best", "mp3")
+        assert main.jobs["j"]["status"] == "error"
+        assert "secret internal detail" not in main.jobs["j"]["message"]
+
+    def test_a_finished_download_records_its_files(self, client, monkeypatch):
+        monkeypatch.setattr(main, "download", lambda *a, **k: {"status": "done", "title": "t", "files": ["t.mp3"], "type": "audio"})
+        main.jobs["j"] = {"status": "queued", "log": [], "created_at": time.time()}
+        main._run_download("j", "https://example.test/a", "audio", "best", "mp3")
+        assert main.jobs["j"]["status"] == "done"
+        assert main.jobs["j"]["files"] == ["t.mp3"]
+        assert any("[OK]" in line for line in main.jobs["j"]["log"])
+
+    def test_activity_log_lines_carry_a_level_tag(self):
+        assert main._tagged("hello") == "[INFO] hello"
+        assert main._tagged("[WARN] careful") == "[WARN] careful"
+
+
+class TestFiles:
+    @pytest.mark.parametrize("rel", ["/etc/passwd", "../x", "a/../../x", "../Downlink2/s.txt", "."])
+    def test_resolver_refuses_paths_outside_the_download_folder(self, rel):
+        assert main.resolve_download_path(rel) is None
+
+    def test_resolver_accepts_nested_paths(self, download_root):
+        assert main.resolve_download_path("a/b.mp3") == str(download_root / "a" / "b.mp3")
+
+    def test_delete_removes_a_file_then_reports_not_found(self, client, download_root):
+        (download_root / "gone.mp3").write_bytes(b"x")
+        assert client.delete("/files/gone.mp3").status_code == 200
+        assert not (download_root / "gone.mp3").exists()
+        assert client.delete("/files/gone.mp3").status_code == 404
+
+    def test_delete_removes_the_folder_when_it_becomes_empty(self, client, download_root):
+        folder = download_root / "album"
+        folder.mkdir(exist_ok=True)
+        (folder / "1.mp3").write_bytes(b"x")
+        client.delete("/files/album/1.mp3")
+        assert not folder.exists()
+
+    def test_delete_keeps_a_folder_that_still_has_files(self, client, download_root):
+        folder = download_root / "keep"
+        folder.mkdir(exist_ok=True)
+        (folder / "1.mp3").write_bytes(b"x")
+        (folder / "2.mp3").write_bytes(b"x")
+        client.delete("/files/keep/1.mp3")
+        assert (folder / "2.mp3").exists()
+
+    def test_delete_refuses_a_sibling_folder_sharing_the_prefix(self, client, download_root):
+        sibling = Path(str(download_root) + "2")
+        sibling.mkdir(exist_ok=True)
+        (sibling / "d.txt").write_text("keep")
+        res = client.delete("/files/..%2FDownlink2%2Fd.txt")
+        assert res.status_code in (400, 404)
+        assert (sibling / "d.txt").exists()
+
+    def test_delete_refuses_to_remove_a_folder(self, client, download_root):
+        (download_root / "dir").mkdir(exist_ok=True)
+        assert client.delete("/files/dir").status_code == 404
+        assert (download_root / "dir").exists()
+
+    def test_storage_lists_files_with_sizes(self, client, download_root):
+        (download_root / "s.mp3").write_bytes(b"abcd")
+        data = client.get("/storage").json()
+        assert {"name": "s.mp3", "size": 4} in data["files"]
+        assert data["folder"] == main.DOWNLOAD_DIR
+
+
+class TestCookies:
+    def test_reports_no_cookies_when_the_file_is_missing(self, client, cookies_file):
+        assert client.get("/cookies-status").json() == {"present": False, "cookies": 0, "has_youtube": False}
+
+    def test_saves_valid_cookies_and_reports_them(self, client, cookies_file):
+        res = client.post("/upload-cookies", content=NETSCAPE + YT_LINE + OTHER_LINE)
+        assert res.status_code == 200
+        assert res.json()["cookies"] == 2
+        assert res.json()["has_youtube"] is True
+        assert client.get("/cookies-status").json() == {"present": True, "cookies": 2, "has_youtube": True}
+
+    def test_warns_when_no_youtube_cookies_are_present(self, client, cookies_file):
+        res = client.post("/upload-cookies", content=NETSCAPE + OTHER_LINE)
+        assert res.json()["has_youtube"] is False
+        assert "Warning" in res.json()["message"]
+
+    def test_counts_httponly_cookie_lines(self, client, cookies_file):
+        res = client.post("/upload-cookies", content=NETSCAPE + "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tN\tV\n")
+        assert res.json()["cookies"] == 1
+
+    def test_replaces_the_previous_file_entirely(self, client, cookies_file):
+        client.post("/upload-cookies", content=NETSCAPE + YT_LINE + OTHER_LINE)
+        client.post("/upload-cookies", content=NETSCAPE + OTHER_LINE)
+        assert cookies_file.read_text() == NETSCAPE + OTHER_LINE
+
+    @pytest.mark.parametrize("content,status", [
+        (b"", 400),
+        (b"not a cookie file\n" + YT_LINE.encode(), 400),
+        (NETSCAPE.encode(), 400),
+        (b"\xff\xfe\x00bad", 400),
+        (b"# Netscape HTTP Cookie File\n" + b"x" * (main.MAX_COOKIE_BYTES + 1), 413),
+    ])
+    def test_rejects_bad_uploads_and_keeps_the_previous_file(self, client, cookies_file, content, status):
+        client.post("/upload-cookies", content=NETSCAPE + YT_LINE)
+        before = cookies_file.read_text()
+        assert client.post("/upload-cookies", content=content).status_code == status
+        assert cookies_file.read_text() == before
+
+    def test_stores_the_file_readable_only_by_its_owner(self, client, cookies_file):
+        client.post("/upload-cookies", content=NETSCAPE + YT_LINE)
+        assert cookies_file.stat().st_mode & 0o077 == 0
+
+    def test_leaves_no_temporary_file_behind(self, client, cookies_file):
+        client.post("/upload-cookies", content=NETSCAPE + YT_LINE)
+        assert not Path(str(cookies_file) + ".tmp").exists()
+
+
+class TestYtdlpUpdate:
+    def test_packaged_builds_refuse_to_run_pip(self, client, monkeypatch):
+        monkeypatch.setattr(main.sys, "frozen", True, raising=False)
+        monkeypatch.setattr(main.subprocess, "run", lambda *a, **k: pytest.fail("pip must not run"))
+        res = client.post("/update-ytdlp").json()
+        assert res["status"] == "error"
+
+    def test_reports_a_failed_update_without_the_raw_pip_output(self, client, monkeypatch):
+        class Result:
+            returncode = 1
+            stderr = "traceback with /home/user/secret/path"
+
+        monkeypatch.setattr(main.subprocess, "run", lambda *a, **k: Result())
+        res = client.post("/update-ytdlp").json()
+        assert res["status"] == "error"
+        assert "/home/user" not in res["message"]
