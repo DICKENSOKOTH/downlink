@@ -17,6 +17,10 @@ const BACKEND_POLL_MS = 500;
 const HEALTH_TIMEOUT_MS = 2000;
 const UPDATE_FIRST_CHECK_MS = 5000;
 const UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const OPENABLE_EXTENSIONS = new Set([
+  ".mp4", ".mkv", ".webm", ".mov", ".avi", ".mp3", ".flac", ".wav", ".opus", ".m4a", ".aac", ".ogg",
+  ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf",
+]);
 
 let DL_DIR = "";
 let mainWindow = null;
@@ -127,6 +131,21 @@ function setupAutoUpdater() {
   }
 }
 
+function loadSupportUrl() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "app-config.json"), "utf8")).supportUrl;
+    if (!raw) return "";
+    const url = new URL(raw);
+    if (url.protocol === "https:") return url.href;
+    console.warn("[WARN] support link ignored: it must start with https");
+  } catch (err) {
+    console.warn(`[WARN] support link ignored: ${err.message}`);
+  }
+  return "";
+}
+
+const SUPPORT_URL = loadSupportUrl();
+
 function resolveInsideDownloads(rel) {
   const full = path.resolve(DL_DIR, String(rel));
   const relative = path.relative(DL_DIR, full);
@@ -142,6 +161,20 @@ ipcMain.on("install-update", () => {
 ipcMain.handle("open-downloads-folder", () => {
   fs.mkdirSync(DL_DIR, { recursive: true });
   return shell.openPath(DL_DIR);
+});
+
+ipcMain.handle("support-available", () => SUPPORT_URL !== "");
+
+ipcMain.handle("open-support", () => {
+  if (!SUPPORT_URL) return false;
+  shell.openExternal(SUPPORT_URL);
+  return true;
+});
+
+ipcMain.handle("open-file", async (_event, rel) => {
+  const full = resolveInsideDownloads(rel);
+  if (!full || !OPENABLE_EXTENSIONS.has(path.extname(full).toLowerCase())) return false;
+  return (await shell.openPath(full)) === "";
 });
 
 ipcMain.handle("show-in-folder", (_event, rel) => {

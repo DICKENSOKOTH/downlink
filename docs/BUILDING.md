@@ -59,3 +59,7 @@ magick /tmp/ico-16.png /tmp/ico-24.png /tmp/ico-32.png /tmp/ico-48.png /tmp/ico-
 ```
 
 There is no `icon.icns` for macOS yet; ImageMagick cannot write one.
+
+## Support link
+
+To show a Buy me a coffee button, set `supportUrl` in `electron/app-config.json` to an https address before building. Leave it empty to hide the button. The value is read by the main process only.

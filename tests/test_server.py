@@ -128,6 +128,84 @@ class TestJobs:
         assert main._tagged("[WARN] careful") == "[WARN] careful"
 
 
+class TestCancel:
+    def _queued(self, client, no_worker):
+        return client.post("/download", json={"url": "https://example.test/a"}).json()["job_ids"][0]
+
+    def test_cancelling_a_queued_job_stops_it_before_it_starts(self, client, no_worker):
+        job_id = self._queued(client, no_worker)
+        assert client.post(f"/job/{job_id}/cancel").json() == {"status": "cancelled"}
+        assert client.get(f"/job/{job_id}").json()["status"] == "cancelled"
+        main._run_download(job_id, "https://example.test/a", "video", "best", "mp3")
+        assert client.get(f"/job/{job_id}").json()["status"] == "cancelled"
+
+    def test_cancelling_a_running_job_flags_it_and_the_next_progress_update_stops_it(self, client, monkeypatch):
+        def slow_download(url, mode, quality, audio_fmt, progress_hook, log_hook):
+            main.jobs["j"]["cancel_requested"] = True
+            progress_hook({"downloaded_bytes": 1, "total_bytes": 10})
+            raise AssertionError("the download must stop at the progress update")
+
+        monkeypatch.setattr(main, "download", slow_download)
+        monkeypatch.setattr(main, "remove_partial_files", lambda since: 2)
+        main.jobs["j"] = {"status": "queued", "log": [], "created_at": time.time()}
+        main._run_download("j", "https://example.test/a", "video", "best", "mp3")
+        assert main.jobs["j"]["status"] == "cancelled"
+        assert main.jobs["j"]["files"] == []
+
+    def test_cancel_request_on_a_downloading_job_reports_cancelling(self, client):
+        main.jobs["j"] = {"status": "downloading", "log": [], "created_at": time.time()}
+        assert client.post("/job/j/cancel").json() == {"status": "cancelling"}
+        assert main.jobs["j"]["cancel_requested"] is True
+        assert main.jobs["j"]["status"] == "downloading"
+        assert main.jobs["j"]["message"] == "Cancelling..."
+
+    @pytest.mark.parametrize("state", ["done", "error", "cancelled"])
+    def test_refuses_to_cancel_a_job_that_already_finished(self, client, state):
+        main.jobs["j"] = {"status": state, "log": [], "created_at": time.time()}
+        assert client.post("/job/j/cancel").status_code == 409
+        assert main.jobs["j"]["status"] == state
+
+    def test_cancelling_twice_is_refused_the_second_time(self, client, no_worker):
+        job_id = self._queued(client, no_worker)
+        assert client.post(f"/job/{job_id}/cancel").status_code == 200
+        assert client.post(f"/job/{job_id}/cancel").status_code == 409
+
+    def test_cancelling_an_unknown_job_returns_404(self, client):
+        assert client.post(f"/job/{uuid.uuid4()}/cancel").status_code == 404
+
+    def test_refuses_to_cancel_without_the_token(self, anonymous_client):
+        assert anonymous_client.post("/job/j/cancel").status_code == 403
+
+
+class TestJobStates:
+    @pytest.mark.parametrize("start,target,allowed", [
+        ("queued", "downloading", True), ("queued", "cancelled", True), ("queued", "done", False),
+        ("downloading", "done", True), ("downloading", "error", True), ("downloading", "cancelled", True),
+        ("downloading", "queued", False), ("done", "downloading", False), ("error", "done", False),
+        ("cancelled", "downloading", False),
+    ])
+    def test_only_allowed_transitions_change_the_state(self, start, target, allowed):
+        job = {"status": start}
+        assert main._transition(job, target) is allowed
+        assert job["status"] == (target if allowed else start)
+
+    def test_a_finished_job_cannot_be_overwritten_by_a_late_update(self):
+        job = {"status": "cancelled", "message": "Cancelled"}
+        assert main._transition(job, "done", message="Complete") is False
+        assert job["message"] == "Cancelled"
+
+
+class TestRequestIds:
+    def test_every_response_carries_a_request_id(self, client):
+        assert len(client.get("/health").headers["x-request-id"]) == 12
+
+    def test_refused_requests_carry_a_request_id_too(self, anonymous_client):
+        assert anonymous_client.get("/health").headers["x-request-id"]
+
+    def test_each_request_gets_its_own_id(self, client):
+        assert client.get("/health").headers["x-request-id"] != client.get("/health").headers["x-request-id"]
+
+
 class TestFiles:
     @pytest.mark.parametrize("rel", ["/etc/passwd", "../x", "a/../../x", "../Downlink2/s.txt", "."])
     def test_resolver_refuses_paths_outside_the_download_folder(self, rel):

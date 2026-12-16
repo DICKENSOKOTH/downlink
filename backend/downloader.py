@@ -114,6 +114,28 @@ def _find_ffmpeg() -> Optional[str]:
 FFMPEG = _find_ffmpeg()
 
 
+class JobCancelled(BaseException):
+    """Raised from a progress hook to stop a download; it skips every except Exception fallback."""
+
+
+PARTIAL_FILE_PATTERN = re.compile(r"\.(part|ytdl)$|\.f\d+\.[A-Za-z0-9]+(\.part)?$")
+
+
+def remove_partial_files(since_ts: float) -> int:
+    """Delete unfinished download files written after since_ts and return how many were removed."""
+    removed = 0
+    for root, _, names in os.walk(DOWNLOAD_DIR):
+        for name in names:
+            path = os.path.join(root, name)
+            try:
+                if PARTIAL_FILE_PATTERN.search(name) and os.path.getmtime(path) >= since_ts - 2:
+                    os.remove(path)
+                    removed += 1
+            except OSError as exc:
+                log.warning("[WARN] partial file not removed: path=%s error=%s", path, exc)
+    return removed
+
+
 def _friendly_error(raw: str) -> str:
     """Turn yt-dlp's raw errors into plain, actionable messages."""
     r = raw.lower()
@@ -598,19 +620,23 @@ def download_file(url: str, progress_hook: Optional[Callable] = None) -> dict:
         path       = os.path.join(DOWNLOAD_DIR, filename)
         total      = int(r.headers.get("Content-Length", 0))
         downloaded = 0
-        with open(path, "wb") as f:
-            for chunk in r.iter_content(chunk_size=CHUNK_SIZE):
-                if chunk:
-                    f.write(chunk)
-                    downloaded += len(chunk)
-                    if progress_hook and total:
-                        progress_hook({
-                            "status":           "downloading",
-                            "downloaded_bytes": downloaded,
-                            "total_bytes":      total,
-                            "percent":          round(downloaded / total * 100, 1),
-                            "track_info":       "",
-                        })
+        try:
+            with open(path, "wb") as f:
+                for chunk in r.iter_content(chunk_size=CHUNK_SIZE):
+                    if chunk:
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if progress_hook:
+                            progress_hook({
+                                "status":           "downloading",
+                                "downloaded_bytes": downloaded,
+                                "total_bytes":      total,
+                                "percent":          round(downloaded / total * 100, 1) if total else 0,
+                                "track_info":       "",
+                            })
+        except JobCancelled:
+            Path(path).unlink(missing_ok=True)
+            raise
     return {"status": "done", "type": "file", "title": filename, "files": [filename]}
 
 

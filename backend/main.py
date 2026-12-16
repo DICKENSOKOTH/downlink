@@ -6,6 +6,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +34,8 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("downlink")
 
 from downloader import (  # noqa: E402
-    DATA_DIR, DOWNLOAD_DIR, FFMPEG, cookies_path, download, get_storage_info, has_cookies, preview_url,
+    DATA_DIR, DOWNLOAD_DIR, FFMPEG, JobCancelled, cookies_path, download, get_storage_info, has_cookies,
+    preview_url, remove_partial_files,
 )
 
 HOST         = "127.0.0.1"
@@ -59,8 +61,26 @@ Mode     = Literal["video", "audio"]
 Quality  = Literal["best", "4k", "1440p", "1080p", "720p"]
 AudioFmt = Literal["mp3", "flac", "wav", "opus", "aac", "alac"]
 
+TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "queued":      ("downloading", "cancelled"),
+    "downloading": ("done", "error", "cancelled"),
+}
+TERMINAL_STATES = ("done", "error", "cancelled")
+
 executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
 jobs: Dict[str, dict] = {}
+job_lock = threading.Lock()
+
+
+def _transition(job: dict, status: str, expected: Optional[str] = None, **fields) -> bool:
+    """Move a job to a new state if the move is allowed; return whether it happened."""
+    with job_lock:
+        if expected and job["status"] != expected:
+            return False
+        if status not in TRANSITIONS.get(job["status"], ()):
+            return False
+        job.update(status=status, **fields)
+        return True
 
 
 class DownloadRequest(BaseModel):
@@ -105,6 +125,29 @@ class TokenGate:
                 await send({"type": "websocket.close", "code": 1008})
             return
         await self._app(scope, receive, send)
+
+
+class RequestId:
+    """ASGI middleware that stamps every HTTP response with an id and logs server errors under it."""
+
+    def __init__(self, app):
+        self._app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        request_id = uuid.uuid4().hex[:12]
+
+        async def send_with_id(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []), (b"x-request-id", request_id.encode())]
+                if message["status"] >= 500:
+                    log.error("[ERROR] request failed: request_id=%s status=%d path=%s",
+                              request_id, message["status"], scope["path"])
+            await send(message)
+
+        await self._app(scope, receive, send_with_id)
 
 
 def _tagged(msg: str) -> str:
@@ -212,6 +255,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Downlink", version=APP_VERSION, lifespan=lifespan)
 app.add_middleware(TokenGate, token=_required_token())
+app.add_middleware(RequestId)
 
 
 @app.get("/health")
@@ -296,14 +340,17 @@ async def update_ytdlp():
 
 def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str) -> None:
     job = jobs[job_id]
-    job["status"]  = "downloading"
-    job["message"] = "Starting..."
+    if not _transition(job, "downloading", message="Starting..."):
+        return
+    started = time.time()
 
     def log_hook(msg: str) -> None:
         job["log"] = (job["log"] + [f"{time.strftime('%H:%M:%S')}  {_tagged(msg)}"])[-LOG_LINES_MAX:]
         log.debug("[DEBUG] job output: job_id=%s message=%r", job_id[:8], msg)
 
     def progress_hook(d: dict) -> None:
+        if job.get("cancel_requested"):
+            raise JobCancelled()
         downloaded = d.get("downloaded_bytes", 0) or 0
         total      = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
         speed      = d.get("speed", 0) or 0
@@ -321,18 +368,23 @@ def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str
         log_hook(f"Starting: {url}")
         result = download(url, mode=mode, quality=quality, audio_fmt=audio_fmt,
                           progress_hook=progress_hook, log_hook=log_hook)
+    except JobCancelled:
+        removed = remove_partial_files(started)
+        log_hook("[INFO] Cancelled by the user")
+        log.info("[INFO] download cancelled: job_id=%s partial_files_removed=%d", job_id[:8], removed)
+        _transition(job, "cancelled", message="Cancelled", **reset)
+        return
     except Exception as exc:
         log.error("[ERROR] download crashed: job_id=%s error=%s", job_id[:8], exc)
         log_hook(f"[FAIL] {exc}")
-        job.update({"status": "error", "message": "Download failed unexpectedly. See the activity log and retry.", **reset})
+        _transition(job, "error", message="Download failed unexpectedly. See the activity log and retry.", **reset)
         return
 
     if result.get("status") == "done":
         title = result.get("title", url)
         log_hook(f"[OK] Complete: {title}")
         log.info("[INFO] download finished: job_id=%s files=%d", job_id[:8], len(result.get("files", [])))
-        job.update({
-            "status":  "done",
+        _transition(job, "done", **{
             "title":   title,
             "percent": 100,
             "message": result.get("message", "Complete"),
@@ -346,7 +398,7 @@ def _run_download(job_id: str, url: str, mode: str, quality: str, audio_fmt: str
     msg = result.get("message", "Download failed")
     log_hook(f"[FAIL] {msg}")
     log.error("[ERROR] download failed: job_id=%s error=%s", job_id[:8], msg)
-    job.update({"status": "error", "message": msg, **reset})
+    _transition(job, "error", message=msg, **reset)
 
 
 @app.get("/job/{job_id}")
@@ -355,6 +407,20 @@ def get_job(job_id: str):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
+
+
+@app.post("/job/{job_id}/cancel")
+def cancel_job(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job["status"] in TERMINAL_STATES:
+        raise HTTPException(status_code=409, detail="This download has already finished.")
+    job["cancel_requested"] = True
+    if _transition(job, "cancelled", expected="queued", message="Cancelled"):
+        return {"status": "cancelled"}
+    job["message"] = "Cancelling..."
+    return {"status": "cancelling"}
 
 
 @app.websocket("/ws/{job_id}")
@@ -367,7 +433,7 @@ async def job_ws(websocket: WebSocket, job_id: str):
                 await websocket.send_json({"status": "error", "message": "Job not found"})
                 break
             await websocket.send_json(job)
-            if job["status"] in ("done", "error"):
+            if job["status"] in TERMINAL_STATES:
                 break
             await asyncio.sleep(WS_POLL_SECONDS)
     except (WebSocketDisconnect, RuntimeError):

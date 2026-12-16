@@ -27,7 +27,11 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - `backend/requirements.txt` and `backend/requirements-dev.txt`.
 - `.env.example` and `docs/BUILDING.md`.
 - `docs/adr/0001-local-only-engine.md`, the threat model and decision for the local engine.
-- `tests/` with 97 pytest tests covering the token gate, validation, job states, path containment, cookie upload, the yt-dlp update guard and the download helpers.
+- Cancel button for queued and running downloads (`POST /job/{id}/cancel`); a cancelled download deletes its unfinished files. Retry for failed and cancelled downloads, and Open for finished ones.
+- Link preview as soon as a link is pasted, and a paste shortcut: Ctrl+V anywhere on the Downloads page fills the link field.
+- `X-Request-ID` on every engine response, shown in error messages.
+- Optional support link: set `supportUrl` (an https address) in `electron/app-config.json` to show a Buy me a coffee button. It opens the page in the system browser; Downlink never handles payments. See `docs/adr/0002-support-link.md`.
+- `tests/` with 146 pytest tests covering the token gate, validation, job states, cancellation, request ids, path containment, cookie upload, the yt-dlp update guard and the download helpers.
 - `CHANGELOG.md`.
 
 ### Changed
@@ -49,7 +53,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Replace `asyncio.get_event_loop()` with `asyncio.get_running_loop()`.
 - Remove banner and section comments from Python, JavaScript, CSS and HTML; reduce remaining comments to one line.
 - Replace the app, tray and installer icons and the sidebar logo with the Lucide `satellite-dish` glyph on a dark tile; the source is `electron/icons/icon.svg`.
-- Redesign the interface: one accent color, system fonts, larger text, a collapsible activity log and neutral file and history rows. Green and red now appear only for success and failure.
+- Redesign the interface with a design system: spacing and type scales, light, dark and system themes, one accent color, one icon sprite of official Lucide icons, keyboard focus states, a confirm dialog instead of the browser prompt, and a single download list that replaces the Download, Queue and Recent views. Pages are Downloads, Library and Settings. Green and red appear only for success and failure.
 - Update controls appear only when the engine can update itself; packaged builds hide them. `/health` reports `ytdlp` and `can_update`, and Settings shows an About card.
 - Rewrite README and DOCUMENTATION for the desktop app.
 

@@ -218,6 +218,97 @@ class TestYoutubeClientFallback:
         assert seen and all(seen)
 
 
+class TestCancellation:
+    def test_a_cancel_is_not_swallowed_by_the_client_fallback(self, monkeypatch):
+        class Cancelling(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                if not download:
+                    return {"title": "T"}
+                FakeYoutubeDL.attempts.append("tried")
+                raise dl.JobCancelled()
+
+        FakeYoutubeDL.attempts = []
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Cancelling)
+        with pytest.raises(dl.JobCancelled):
+            dl.download_youtube("https://youtu.be/abc", "video", "720p")
+        assert FakeYoutubeDL.attempts == ["tried"]
+
+    def test_a_cancel_is_not_swallowed_by_the_direct_download_fallback(self, monkeypatch):
+        monkeypatch.setattr(dl, "detect_type", lambda url: "video")
+
+        def cancelled(*args, **kwargs):
+            raise dl.JobCancelled()
+
+        monkeypatch.setattr(dl, "download_generic_video", cancelled)
+        monkeypatch.setattr(dl, "download_file", lambda *a, **k: pytest.fail("must not fall back to a file download"))
+        with pytest.raises(dl.JobCancelled):
+            dl.download("https://example.test/v", "video", "best", "mp3")
+
+    def test_a_cancelled_file_download_removes_its_partial_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+
+        class Response:
+            headers = {"Content-Type": "application/zip", "Content-Length": "100"}
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, chunk_size):
+                yield b"x" * 10
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(dl.requests, "get", lambda *a, **k: Response())
+
+        def hook(_):
+            raise dl.JobCancelled()
+
+        with pytest.raises(dl.JobCancelled):
+            dl.download_file("https://example.test/a.zip", hook)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_reports_progress_for_every_chunk_even_without_a_content_length(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        seen = []
+
+        class Response:
+            headers = {"Content-Type": "application/zip"}
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, chunk_size):
+                yield b"abc"
+                yield b"de"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(dl.requests, "get", lambda *a, **k: Response())
+        dl.download_file("https://example.test/a.zip", seen.append)
+        assert [e["downloaded_bytes"] for e in seen] == [3, 5]
+
+    def test_removes_only_unfinished_files_written_since_the_job_started(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(dl, "DOWNLOAD_DIR", str(tmp_path))
+        now = __import__("time").time()
+        old = tmp_path / "old.mp4.part"
+        old.write_bytes(b"x")
+        os.utime(old, (1, 1))
+        for name in ("new.mp4.part", "new.f137.mp4", "new.f251.webm.part", "new.mp4.ytdl"):
+            (tmp_path / name).write_bytes(b"x")
+        done = tmp_path / "finished.mp4"
+        done.write_bytes(b"x")
+        assert dl.remove_partial_files(now) == 4
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["finished.mp4", "old.mp4.part"]
+
+
 class TestPreview:
     def test_reports_the_full_playlist_size_not_the_one_entry_fetched(self, monkeypatch):
         class Playlist(FakeYoutubeDL):

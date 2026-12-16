@@ -1,214 +1,200 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
   <title>Downlink</title>
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
 
-  <div class="update-bar hidden" id="updateBar">
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-satellite-dish" viewBox="0 0 24 24"><path d="M18 12a6 6 0 0 0-6-6" /><path d="M2.824 10.459a8 8 0 0 0 10.717 10.717c.558-.276.623-1.012.183-1.452l-9.448-9.448c-.44-.44-1.176-.375-1.452.183" /><path d="M22 12A10 10 0 0 0 12 2" /><path d="m9 15 4-4" /></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /><path d="m9 15 6-6" /></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m16 9-5.5 5.5L8 12" /></symbol>
+  <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+  <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2" /><path d="M14 2v2" /><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" /><path d="M6 2v2" /></symbol>
+  <symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M7 3v18" /><path d="M3 7.5h4" /><path d="M3 12h18" /><path d="M3 16.5h4" /><path d="M17 3v18" /><path d="M17 7.5h4" /><path d="M17 16.5h4" /></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" /><circle cx="18" cy="16" r="3" /><circle cx="6" cy="19" r="3" /></symbol>
+  <symbol id="i-clipboard-paste" viewBox="0 0 24 24"><path d="M12 14h8" /><path d="M16 4h2a2 2 0 0 1 2 2v2.37" /><path d="m17 17 3-3-3-3" /><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37" /><rect x="8" y="2" width="8" height="4" rx="1" /></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+  <symbol id="i-list-video" viewBox="0 0 24 24"><path d="M21 5H3" /><path d="M10 12H3" /><path d="M10 19H3" /><path d="M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z" /></symbol>
+  </svg>
+
+  <div class="update-bar hidden" id="updateBar" role="status">
+    <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
     <span id="updateBarText">A new version of Downlink is ready.</span>
-    <button class="update-install-btn" id="updateInstallBtn">Restart and install</button>
-    <button class="update-dismiss" id="updateBarDismiss" aria-label="Dismiss update notice">
-      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    <button class="btn btn-primary btn-sm" id="updateInstallBtn" type="button">Restart and install</button>
+    <button class="btn btn-ghost btn-icon btn-sm" id="updateBarDismiss" type="button" aria-label="Dismiss update notice">
+      <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
     </button>
   </div>
 
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <svg aria-hidden="true" class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 12a6 6 0 0 0-6-6"/>
-          <path d="M2.824 10.459a8 8 0 0 0 10.717 10.717c.558-.276.623-1.012.183-1.452l-9.448-9.448c-.44-.44-1.176-.375-1.452.183"/>
-          <path d="M22 12A10 10 0 0 0 12 2"/>
-          <path d="m9 15 4-4"/>
-        </svg>
+        <svg class="icon brand-mark" aria-hidden="true"><use href="#i-satellite-dish"/></svg>
         <span class="brand-name">Downlink</span>
       </div>
 
-      <nav class="nav">
-        <button class="nav-item active" data-view="download">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Download</span>
+      <nav class="nav" aria-label="Main">
+        <button class="nav-item" data-view="downloads" type="button" aria-current="page">
+          <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+          <span>Downloads</span>
         </button>
-        <button class="nav-item" data-view="queue">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-          <span>Queue</span>
+        <button class="nav-item" data-view="library" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-folder-open"/></svg>
+          <span>Library</span>
         </button>
-        <button class="nav-item" data-view="files">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>
-          <span>Files</span>
-        </button>
-        <button class="nav-item" data-view="settings">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
           <span>Settings</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="server-row">
+        <button class="btn btn-secondary btn-block hidden" id="supportBtn" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-coffee"/></svg>
+          <span>Buy me a coffee</span>
+        </button>
+        <div class="server-row" role="status">
           <span class="server-dot" id="serverDot"></span>
           <span class="server-label" id="serverLabel">Connecting</span>
         </div>
-        <button class="sidebar-btn hidden" id="updateBtn" data-engine-update>
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-          Update yt-dlp
-        </button>
       </div>
     </aside>
 
-    <main class="main">
+    <main class="main" id="main">
 
-      <section class="view active" id="view-download">
+      <section class="view" id="view-downloads" aria-labelledby="title-downloads">
         <header class="view-header">
           <div>
-            <h1>New download</h1>
-            <p class="view-sub">Video, audio or file from 1000+ sites</p>
+            <h1 id="title-downloads" tabindex="-1">Downloads</h1>
+            <p class="view-sub">Save video, audio and files from over 1000 sites.</p>
           </div>
-          <button class="ghost-btn" id="notifBtn">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            Notify me
-          </button>
         </header>
 
-        <div class="preview-strip hidden" id="previewPanel">
-          <img class="preview-thumb" id="previewThumb" src="" alt="" />
-          <div class="preview-info">
-            <p class="preview-title" id="previewTitle"></p>
-            <p class="preview-meta"  id="previewMeta"></p>
-          </div>
-          <button class="icon-btn sm" id="previewClose" aria-label="Close preview">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-
-        <div class="card input-card">
-          <label class="field-label" for="urlInput">URL</label>
+        <div class="card composer">
+          <label class="field-label" for="urlInput">Link</label>
           <div class="url-row">
             <div class="url-field">
-              <svg aria-hidden="true" class="url-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-              <input id="urlInput" type="text" class="url-input" placeholder="Paste a YouTube, TikTok, Vimeo or any link..." autocomplete="off" spellcheck="false" />
-              <button class="url-clear hidden" id="clearBtn" aria-label="Clear URL">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
+              <input id="urlInput" type="text" class="url-input" placeholder="Paste a YouTube, TikTok, Vimeo or any link" autocomplete="off" spellcheck="false" aria-describedby="urlError" />
+              <button class="btn btn-ghost btn-icon btn-sm hidden" id="clearBtn" type="button" aria-label="Clear link">
+                <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
               </button>
             </div>
-            <button class="icon-btn" id="inspectBtn" title="Preview" aria-label="Preview link">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            </button>
-            <button class="btn-primary" id="downloadBtn">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
-              Download
+            <button class="btn btn-primary btn-lg" id="downloadBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+              <span id="downloadLabel">Download</span>
             </button>
           </div>
+          <p class="field-error hidden" id="urlError" role="alert"></p>
+          <p class="field-hint" id="urlHint">Tip: separate several links with commas, or press Ctrl+V anywhere to paste.</p>
 
-          <div class="format-bar">
-            <div class="format-group">
-              <span class="field-label">Output</span>
-              <div class="seg-row">
-                <button class="seg active" id="modeVideo">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="15" height="10" rx="2"/><path d="m17 9 5-2v10l-5-2V9z"/></svg>
+          <div class="preview hidden" id="previewPanel" aria-live="polite">
+            <div class="preview-thumb" id="previewThumbWrap">
+              <img id="previewThumb" alt="" referrerpolicy="no-referrer" />
+            </div>
+            <div class="preview-info">
+              <p class="preview-title" id="previewTitle"></p>
+              <p class="preview-meta" id="previewMeta"></p>
+            </div>
+          </div>
+
+          <div class="options">
+            <div class="option-group">
+              <span class="field-label" id="outputLabel">Output</span>
+              <div class="seg-row" role="group" aria-labelledby="outputLabel">
+                <button class="seg" id="modeVideo" type="button" aria-pressed="true">
+                  <svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>
                   Video
                 </button>
-                <button class="seg" id="modeAudio">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                  Audio only
+                <button class="seg" id="modeAudio" type="button" aria-pressed="false">
+                  <svg class="icon" aria-hidden="true"><use href="#i-music"/></svg>
+                  Audio
                 </button>
               </div>
             </div>
-            <div class="format-group" id="blockVideo">
-              <span class="field-label">Quality</span>
-              <div class="chip-row">
-                <button class="chip" id="q-best">Best</button>
-                <button class="chip" id="q-4k">4K</button>
-                <button class="chip" id="q-1440p">1440p</button>
-                <button class="chip active" id="q-1080p">1080p</button>
-                <button class="chip" id="q-720p">720p</button>
+            <div class="option-group" id="blockVideo">
+              <span class="field-label" id="qualityLabel">Quality</span>
+              <div class="chip-row" role="group" aria-labelledby="qualityLabel">
+                <button class="chip" id="q-best" type="button" aria-pressed="false">Best</button>
+                <button class="chip" id="q-4k" type="button" aria-pressed="false">4K</button>
+                <button class="chip" id="q-1440p" type="button" aria-pressed="false">1440p</button>
+                <button class="chip" id="q-1080p" type="button" aria-pressed="true">1080p</button>
+                <button class="chip" id="q-720p" type="button" aria-pressed="false">720p</button>
               </div>
             </div>
-            <div class="format-group hidden" id="blockAudio">
-              <span class="field-label">Format</span>
-              <div class="chip-row">
-                <button class="chip active" id="a-mp3">MP3 - 320k</button>
-                <button class="chip" id="a-flac">FLAC</button>
-                <button class="chip" id="a-wav">WAV</button>
-                <button class="chip" id="a-opus">Opus</button>
-                <button class="chip" id="a-aac">AAC</button>
-                <button class="chip" id="a-alac">ALAC</button>
+            <div class="option-group hidden" id="blockAudio">
+              <span class="field-label" id="formatLabel">Format</span>
+              <div class="chip-row" role="group" aria-labelledby="formatLabel">
+                <button class="chip" id="a-mp3" type="button" aria-pressed="true">MP3</button>
+                <button class="chip" id="a-flac" type="button" aria-pressed="false">FLAC</button>
+                <button class="chip" id="a-wav" type="button" aria-pressed="false">WAV</button>
+                <button class="chip" id="a-opus" type="button" aria-pressed="false">Opus</button>
+                <button class="chip" id="a-aac" type="button" aria-pressed="false">AAC</button>
+                <button class="chip" id="a-alac" type="button" aria-pressed="false">ALAC</button>
               </div>
-            </div>
-            <div class="format-summary">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
-              <span id="summaryText">Video - 1080p - MP4</span>
             </div>
           </div>
         </div>
 
-        <div class="status-card" id="statusPanel">
-          <div class="status-row">
-            <div class="status-icon-wrap" id="statusIconWrap">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </div>
-            <div class="status-body">
-              <p class="status-title"  id="statusTitle">Ready</p>
-              <p class="status-detail" id="statusDetail">Paste a link above to get started</p>
-            </div>
-            <div class="status-aside">
-              <span id="speedBadge"></span>
-              <span id="progressPct"></span>
-            </div>
+        <div id="notice" aria-live="polite"></div>
+
+        <section class="list-section" aria-labelledby="listHeading">
+          <div class="list-header">
+            <h2 class="list-heading" id="listHeading">Your downloads</h2>
+            <button class="btn btn-ghost btn-sm hidden" id="clearFinishedBtn" type="button">Clear finished</button>
           </div>
-          <div class="progress-track hidden" id="progressWrap">
-            <div class="progress-fill" id="progressBar"></div>
+          <ul class="dl-list" id="downloadList"></ul>
+          <div class="empty-state" id="emptyDownloads">
+            <svg class="icon icon-xl" aria-hidden="true"><use href="#i-list-video"/></svg>
+            <p class="empty-title">Nothing here yet</p>
+            <p class="empty-text">Paste a link above to save a video, a song or a whole playlist.</p>
           </div>
-        </div>
+        </section>
 
         <details class="log-card">
           <summary>Activity log</summary>
           <div class="log-head">
-            <button class="ghost-mini" id="logClearBtn">Clear log</button>
+            <button class="btn btn-ghost btn-sm" id="logClearBtn" type="button">Clear log</button>
           </div>
           <div class="log-scroll" id="logBody">
             <p class="log-empty">No activity yet</p>
           </div>
         </details>
-
-        <div>
-          <div class="list-header">
-            <h2 class="list-heading">Recent downloads</h2>
-            <div class="list-actions">
-              <button class="text-btn" id="exportCsvBtn">CSV</button>
-              <button class="text-btn" id="exportJsonBtn">JSON</button>
-              <button class="text-btn danger" id="clearHistoryBtn">Clear</button>
-            </div>
-          </div>
-          <ul class="recent-list" id="recentList">
-            <li class="empty-hint">No downloads yet</li>
-          </ul>
-        </div>
       </section>
 
-      <section class="view" id="view-queue">
+      <section class="view" id="view-library" aria-labelledby="title-library" hidden>
         <header class="view-header">
-          <div><h1>Queue</h1><p class="view-sub">Active and recent downloads</p></div>
-        </header>
-        <div class="queue-list" id="queueList">
-          <div class="empty-block">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-            <p>Queue is empty</p>
+          <div>
+            <h1 id="title-library" tabindex="-1">Library</h1>
+            <p class="view-sub folder-path" id="folderPath">Loading...</p>
           </div>
-        </div>
-      </section>
-
-      <section class="view" id="view-files">
-        <header class="view-header">
-          <div><h1>Files</h1><p class="view-sub folder-path" id="folderPath">Loading...</p></div>
-          <button class="ghost-btn" id="refreshBtn">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-            Refresh
-          </button>
+          <div class="header-actions">
+            <button class="btn btn-secondary hidden" id="openFolderBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-folder-open"/></svg>
+              Open folder
+            </button>
+            <button class="btn btn-secondary" id="refreshBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-rotate-cw"/></svg>
+              Refresh
+            </button>
+          </div>
         </header>
         <div class="storage-strip">
           <div class="storage-track"><div class="storage-fill" id="storageBarFill"></div></div>
@@ -216,56 +202,119 @@
         </div>
         <div class="files-top">
           <div class="search-field">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            <input id="fileSearch" type="text" placeholder="Search files..." />
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="fileSearch" type="search" placeholder="Search files" aria-label="Search files" />
           </div>
           <span class="file-count" id="fileCount"></span>
         </div>
         <div class="table-wrap">
           <table class="files-table">
-            <thead><tr><th>Name</th><th>Type</th><th>Size</th><th></th></tr></thead>
-            <tbody id="filesTableBody"><tr><td colspan="4" class="empty-hint">Loading...</td></tr></tbody>
+            <thead><tr><th>Name</th><th>Type</th><th>Size</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="filesTableBody"></tbody>
           </table>
         </div>
       </section>
 
-      <section class="view" id="view-settings">
+      <section class="view" id="view-settings" aria-labelledby="title-settings" hidden>
         <header class="view-header">
-          <div><h1>Settings</h1><p class="view-sub">Cookies, engine and downloads folder</p></div>
+          <div>
+            <h1 id="title-settings" tabindex="-1">Settings</h1>
+            <p class="view-sub">Appearance, notifications, cookies and data.</p>
+          </div>
         </header>
+
+        <div class="card settings-card">
+          <div class="settings-row">
+            <div>
+              <h3>Appearance</h3>
+              <p class="settings-body">Match your system or pick a theme.</p>
+            </div>
+            <div class="seg-row" role="group" aria-label="Theme">
+              <button class="seg" id="theme-system" type="button" aria-pressed="true">
+                <svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg>System
+              </button>
+              <button class="seg" id="theme-light" type="button" aria-pressed="false">
+                <svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Light
+              </button>
+              <button class="seg" id="theme-dark" type="button" aria-pressed="false">
+                <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>Dark
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="settings-row">
+            <div>
+              <h3 id="notifTitle">Notifications</h3>
+              <p class="settings-body">Show a desktop notification when a download finishes or fails.</p>
+            </div>
+            <button class="switch" id="notifSwitch" type="button" role="switch" aria-checked="false" aria-labelledby="notifTitle"><span class="switch-knob"></span></button>
+          </div>
+        </div>
 
         <div class="card settings-card">
           <div class="settings-head">
             <h3>YouTube cookies</h3>
-            <span class="cookie-badge" id="cookieStatusBadge">Checking...</span>
+            <span class="cookie-badge" id="cookieStatusBadge">Checking</span>
           </div>
           <p class="settings-body">
-            Age-restricted and private YouTube videos require authentication.
-            Export cookies from Chrome or Firefox using the <strong>Get cookies.txt LOCALLY</strong> extension,
-            then drop the file here. A new file replaces the old one.
+            Age-restricted and private videos need a signed-in session. Export cookies from your browser with the
+            <strong>Get cookies.txt LOCALLY</strong> extension, then drop the file here. A new file replaces the old one.
           </p>
           <div class="drop-zone" id="cookieDropZone">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+            <svg class="icon icon-xl" aria-hidden="true"><use href="#i-clipboard-paste"/></svg>
             <p class="drop-label">Drop <code>cookies.txt</code> here</p>
             <p class="drop-or">or</p>
-            <button class="ghost-btn" id="cookiePickBtn">Choose file</button>
+            <button class="btn btn-secondary" id="cookiePickBtn" type="button">Choose file</button>
             <input type="file" id="cookieFileInput" accept=".txt" class="hidden" />
           </div>
-          <div class="cookie-feedback hidden" id="cookieResult"></div>
-        </div>
-
-        <div class="card settings-card hidden" data-engine-update>
-          <div class="settings-head"><h3>yt-dlp engine</h3></div>
-          <p class="settings-body">Updates automatically every 24 hours. Click to update immediately.</p>
-          <button class="ghost-btn" id="updateBtnSettings">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-            Update now
-          </button>
+          <div class="cookie-feedback hidden" id="cookieResult" role="status"></div>
         </div>
 
         <div class="card settings-card">
           <div class="settings-head"><h3>Downloads folder</h3></div>
           <p class="settings-body folder-path" id="settingsFolderPath">Loading...</p>
+        </div>
+
+        <div class="card settings-card">
+          <div class="settings-row">
+            <div>
+              <h3>History</h3>
+              <p class="settings-body">Your list of finished downloads is stored on this computer only.</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-secondary" id="exportCsvBtn" type="button">Export CSV</button>
+              <button class="btn btn-secondary" id="exportJsonBtn" type="button">Export JSON</button>
+              <button class="btn btn-danger-ghost" id="clearHistoryBtn" type="button">Clear history</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card hidden" data-engine-update>
+          <div class="settings-row">
+            <div>
+              <h3>yt-dlp engine</h3>
+              <p class="settings-body">Updates automatically every 24 hours. Update now if a site stops working.</p>
+            </div>
+            <button class="btn btn-secondary" id="updateBtnSettings" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-rotate-cw"/></svg>
+              Update now
+            </button>
+          </div>
+        </div>
+
+        <div class="card settings-card hidden" id="supportCard">
+          <div class="settings-row">
+            <div>
+              <h3>Support Downlink</h3>
+              <p class="settings-body">Downlink is free. If it saves you time, you can buy the developer a coffee.</p>
+            </div>
+            <button class="btn btn-secondary" id="supportBtnSettings" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-coffee"/></svg>
+              Buy me a coffee
+            </button>
+          </div>
         </div>
 
         <div class="card settings-card">
@@ -276,7 +325,19 @@
     </main>
   </div>
 
-  <div class="toast-stack" id="toastContainer"></div>
+  <dialog class="dialog" id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmBody"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" value="cancel" id="confirmCancel">Cancel</button>
+        <button class="btn btn-primary" value="confirm" id="confirmOk">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toastContainer" aria-live="polite"></div>
+  <p class="sr-only" id="srStatus" role="status"></p>
   <script src="js/app.js"></script>
 </body>
 </html>

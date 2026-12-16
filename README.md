@@ -21,8 +21,8 @@ Downlink updates itself: when a new version is out, a bar appears at the top wit
 
 1. Paste a link. Separate several links with commas to download them together.
 2. Choose Video or Audio, then a quality or a format.
-3. Press Download. Progress shows on the Download page, the Queue page and in the activity log.
-4. Open the Files page to see your downloads, show one in its folder, or delete it.
+3. Press Download. Each download appears in the list below with its own progress, a Cancel button, and Retry if it fails.
+4. Open the Library page to see your files, open one, show it in its folder, or delete it.
 
 ## What it can do
 
@@ -32,9 +32,10 @@ Downlink updates itself: when a new version is out, a bar appears at the top wit
 | **Audio** | MP3 (320k), FLAC, WAV, Opus, AAC and ALAC, converted with the bundled ffmpeg. |
 | **Playlists and albums** | Paste a playlist link to save every track in its own folder, numbered in order. A single video link downloads just that video, even when YouTube attaches an automatic Mix to it. |
 | **Direct files** | PDFs, archives, images and other plain file links. |
-| **Preview** | Inspect a link first to see its title, uploader, length and thumbnail. |
-| **History** | Your recent downloads, exportable as CSV or JSON. |
-| **Notifications and tray** | Optional desktop notification when a download ends (bell button). Closing the window keeps Downlink in the tray. |
+| **Preview** | A preview of the title, uploader, length and thumbnail appears as soon as you paste a link. |
+| **History** | Your recent downloads stay in the list, exportable as CSV or JSON. |
+| **Notifications and tray** | Optional desktop notification when a download ends (switch in Settings). Closing the window keeps Downlink in the tray. |
+| **Themes** | System, light or dark, set in Settings. |
 | **Site support** | yt-dlp and ffmpeg ship inside the app. New releases bring yt-dlp updates when a site changes. |
 
 Downloads run in parallel, up to five at a time.

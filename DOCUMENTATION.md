@@ -31,7 +31,7 @@ Layers: the UI only displays and sends requests; the engine validates every inpu
 4. yt-dlp writes to the downloads folder and runs ffmpeg for conversion, merging and remuxing.
 5. The UI follows the job over `/ws/{job_id}`, and falls back to polling `/job/{job_id}`.
 
-Job states: `queued` -> `downloading` -> `done` or `error`. A job never leaves `done` or `error`.
+Job states: `queued` -> `downloading` -> `done` or `error`; `queued` and `downloading` can also move to `cancelled`. A job never leaves `done`, `error` or `cancelled`, and a late update cannot overwrite one of these.
 
 ## Output
 
@@ -56,7 +56,7 @@ All variables are optional except the token. See `.env.example`.
 
 ## API
 
-Every endpoint needs the token cookie `downlink_token`; without it the engine returns 403. There is no role model and no rate limit, because only the local app can reach the engine. Error bodies are `{"detail": "<message>"}`.
+Every endpoint needs the token cookie `downlink_token`; without it the engine returns 403. There is no role model and no rate limit, because only the local app can reach the engine. Error bodies are `{"detail": "<message>"}`. Every HTTP response carries an `X-Request-ID` header; server errors (5xx) are logged with the same id, and the interface shows it in error messages.
 
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -66,6 +66,7 @@ Every endpoint needs the token cookie `downlink_token`; without it the engine re
 | GET | `/preview?url=` | Title, thumbnail, duration, uploader and track count for a link |
 | POST | `/download` | Start jobs |
 | GET | `/job/{id}` | Job state |
+| POST | `/job/{id}/cancel` | Cancel a queued or running job |
 | WS | `/ws/{id}` | Job state every 0.4 s until it ends |
 | POST | `/update-ytdlp` | Upgrade yt-dlp with pip; refused in packaged builds |
 | POST | `/upload-cookies` | Replace cookies.txt |
@@ -91,6 +92,10 @@ Errors: 400 for a missing or non-http(s) link (nothing starts if any link is bad
 ### GET /job/{id}
 
 Response fields: `status`, `title`, `percent`, `message`, `speed`, `track_info`, `log` (activity lines, at most 200), `files` (paths relative to the downloads folder), `type`. Errors: 404 for an unknown or expired job (jobs expire after 2 hours).
+
+### POST /job/{id}/cancel
+
+A queued job becomes `cancelled` at once and returns `{"status": "cancelled"}`. A running job returns `{"status": "cancelling"}`; it stops at its next progress update, unfinished `.part`, `.ytdl` and `.fNNN` files written by that job are deleted, and it then becomes `cancelled`. Errors: 404 for an unknown job; 409 when the job already ended.
 
 ### POST /upload-cookies
 
