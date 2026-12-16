@@ -30,7 +30,7 @@ Downlink updates itself: when a new version is out, a bar appears at the top wit
 |---|---|
 | **Video** | Best, 4K, 1440p, 1080p and 720p. 4K and 1440p are saved as MKV, the rest as MP4. |
 | **Audio** | MP3 (320k), FLAC, WAV, Opus, AAC and ALAC, converted with the bundled ffmpeg. |
-| **Playlists and albums** | Saved in their own folder, numbered by track. |
+| **Playlists and albums** | Paste a playlist link to save every track in its own folder, numbered in order. A single video link downloads just that video, even when YouTube attaches an automatic Mix to it. |
 | **Direct files** | PDFs, archives, images and other plain file links. |
 | **Preview** | Inspect a link first to see its title, uploader, length and thumbnail. |
 | **History** | Your recent downloads, exportable as CSV or JSON. |
@@ -60,7 +60,7 @@ The file is stored in your user profile with owner-only permissions and is never
 ## Privacy and security
 
 - The download engine listens on `127.0.0.1` only, on a random port, and rejects every request that lacks a secret token created at each launch. Other programs and web pages cannot control it.
-- Downlink contacts only the sites you download from and GitHub for app updates. The interface fonts load from Google Fonts and fall back to system fonts offline.
+- Downlink contacts only the sites you download from and GitHub for app updates. The interface uses your system fonts and loads nothing from third-party servers.
 - The reasoning is in [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md).
 
 ## Troubleshooting

@@ -14,6 +14,7 @@ from http.cookies import CookieError, SimpleCookie
 from typing import Dict, Literal, Optional, Tuple
 
 import uvicorn
+from yt_dlp.version import __version__ as yt_dlp_version
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -215,7 +216,12 @@ app.add_middleware(TokenGate, token=_required_token())
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": APP_VERSION}
+    return {
+        "status": "ok",
+        "version": APP_VERSION,
+        "ytdlp": yt_dlp_version,
+        "can_update": not getattr(sys, "frozen", False),
+    }
 
 
 @app.get("/storage")

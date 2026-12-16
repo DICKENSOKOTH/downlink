@@ -4,9 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Downlink</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -56,7 +53,7 @@
           <span class="server-dot" id="serverDot"></span>
           <span class="server-label" id="serverLabel">Connecting</span>
         </div>
-        <button class="sidebar-btn" id="updateBtn">
+        <button class="sidebar-btn hidden" id="updateBtn" data-engine-update>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
           Update yt-dlp
         </button>
@@ -68,7 +65,7 @@
       <section class="view active" id="view-download">
         <header class="view-header">
           <div>
-            <h1>New Download</h1>
+            <h1>New download</h1>
             <p class="view-sub">Video, audio or file from 1000+ sites</p>
           </div>
           <button class="ghost-btn" id="notifBtn">
@@ -168,19 +165,19 @@
           </div>
         </div>
 
-        <div class="log-card">
+        <details class="log-card">
+          <summary>Activity log</summary>
           <div class="log-head">
-            <span class="log-label">Activity</span>
-            <button class="ghost-mini" id="logClearBtn">Clear</button>
+            <button class="ghost-mini" id="logClearBtn">Clear log</button>
           </div>
           <div class="log-scroll" id="logBody">
             <p class="log-empty">No activity yet</p>
           </div>
-        </div>
+        </details>
 
         <div>
           <div class="list-header">
-            <h2 class="list-heading">Recent</h2>
+            <h2 class="list-heading">Recent downloads</h2>
             <div class="list-actions">
               <button class="text-btn" id="exportCsvBtn">CSV</button>
               <button class="text-btn" id="exportJsonBtn">JSON</button>
@@ -239,13 +236,13 @@
 
         <div class="card settings-card">
           <div class="settings-head">
-            <h3>YouTube Cookies</h3>
+            <h3>YouTube cookies</h3>
             <span class="cookie-badge" id="cookieStatusBadge">Checking...</span>
           </div>
           <p class="settings-body">
             Age-restricted and private YouTube videos require authentication.
             Export cookies from Chrome or Firefox using the <strong>Get cookies.txt LOCALLY</strong> extension,
-            then drop the file here. The existing file is replaced entirely, with no duplicates or leftovers.
+            then drop the file here. A new file replaces the old one.
           </p>
           <div class="drop-zone" id="cookieDropZone">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
@@ -257,8 +254,8 @@
           <div class="cookie-feedback hidden" id="cookieResult"></div>
         </div>
 
-        <div class="card settings-card">
-          <div class="settings-head"><h3>yt-dlp Engine</h3></div>
+        <div class="card settings-card hidden" data-engine-update>
+          <div class="settings-head"><h3>yt-dlp engine</h3></div>
           <p class="settings-body">Updates automatically every 24 hours. Click to update immediately.</p>
           <button class="ghost-btn" id="updateBtnSettings">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
@@ -269,6 +266,11 @@
         <div class="card settings-card">
           <div class="settings-head"><h3>Downloads folder</h3></div>
           <p class="settings-body folder-path" id="settingsFolderPath">Loading...</p>
+        </div>
+
+        <div class="card settings-card">
+          <div class="settings-head"><h3>About</h3></div>
+          <p class="settings-body" id="aboutText">Checking...</p>
         </div>
       </section>
     </main>

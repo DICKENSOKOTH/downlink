@@ -47,6 +47,13 @@ class TestTokenGate:
         assert res.status_code == 200
         assert res.json()["status"] == "ok"
 
+    def test_health_reports_engine_versions_and_whether_it_can_update(self, client, monkeypatch):
+        body = client.get("/health").json()
+        assert body["ytdlp"] and body["version"]
+        assert body["can_update"] is True
+        monkeypatch.setattr(main.sys, "frozen", True, raising=False)
+        assert client.get("/health").json()["can_update"] is False
+
     def test_serves_the_frontend_with_the_token(self, client):
         assert client.get("/").status_code == 200
 

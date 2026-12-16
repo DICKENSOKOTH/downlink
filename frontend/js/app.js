@@ -82,6 +82,7 @@ const els = {
   cookieResult:       el('cookieResult'),
   cookieStatusBadge:  el('cookieStatusBadge'),
   settingsFolderPath: el('settingsFolderPath'),
+  aboutText:          el('aboutText'),
 };
 
 const ICON = {
@@ -253,7 +254,7 @@ function initFormat() {
 
 function updateNotifBtn() {
   const on = S.notifEnabled && Notification.permission === 'granted';
-  els.notifBtn.style.color = on ? 'var(--green)' : '';
+  els.notifBtn.style.color = on ? 'var(--accent-text)' : '';
 }
 
 function initNotif() {
@@ -411,10 +412,17 @@ function initCookies() {
   };
 }
 
+function applyHealth(health) {
+  document.querySelectorAll('[data-engine-update]').forEach((node) => node.classList.toggle('hidden', !health.can_update));
+  els.aboutText.textContent = `Downlink ${health.version}, yt-dlp ${health.ytdlp}`;
+}
+
 async function checkServer() {
   let online = false;
   try {
-    online = (await fetch('/health', { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) })).ok;
+    const res = await fetch('/health', { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    online = res.ok;
+    if (online) applyHealth(await res.json());
   } catch {
     online = false;
   }
@@ -594,7 +602,7 @@ function onJob(job, url, qId) {
     const msg = job.message || 'The download failed. Check the activity log and retry.';
     setStatus('error', 'Download failed', msg);
     els.speedBadge.textContent = '';
-    els.progressBar.style.background = 'var(--red)';
+    els.progressBar.style.background = 'var(--err)';
     setProg(100);
     setTimeout(() => {
       showProg(false);
@@ -699,7 +707,7 @@ function updateQueueProgress(id, pct, msg, speed, track) {
 function finishQueueItem(id, ok, label) {
   const p = el(`qp-${id}`);
   if (!p) return;
-  const color = `var(--${ok ? 'green' : 'red'})`;
+  const color = `var(--${ok ? 'ok' : 'err'})`;
   const bar = el(`qb-${id}`);
   p.textContent = ok ? 'Done' : 'Failed';
   p.style.color = color;
@@ -731,7 +739,7 @@ async function loadFiles() {
     const pct = Math.min((used / total) * 100, 100);
     els.storageBarFill.style.width = `${pct}%`;
     els.storageLabel.textContent = `${fmtBytes(used)} used, ${fmtBytes(free)} free`;
-    els.storageBarFill.style.background = pct > 85 ? 'var(--red)' : pct > 65 ? 'var(--yellow)' : '';
+    els.storageBarFill.style.background = pct > 85 ? 'var(--err)' : pct > 65 ? 'var(--warn)' : '';
     renderFiles(S.storageData);
   } catch (err) {
     els.filesTableBody.innerHTML = '<tr><td colspan="4" class="empty-hint">Could not reach the engine. Restart Downlink and refresh.</td></tr>';

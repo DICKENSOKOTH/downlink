@@ -38,6 +38,7 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Breaking: `cookies.txt` moved to the per-user data folder (`%APPDATA%\Downlink` on Windows) and is saved without a `.bak` copy. Upload it again in Settings.
 - Breaking: `mode`, `quality` and `audio_fmt` are validated against fixed value sets on `/download`. Unsupported values return 422 instead of silently falling back to a default.
 - Force UTF-8 on the engine's standard streams and start it with `PYTHONUTF8=1`, so non-ASCII video titles no longer crash a download on Windows.
+- Remove the Google Fonts links; the interface loads nothing from third-party servers.
 - Stop fetching yt-dlp solver scripts from GitHub on first use (`remote_components`).
 - Replace non-ASCII characters with ASCII in code, interface text, logs and documentation.
 - Reject a cookie upload that is empty, not UTF-8, missing the Netscape header or without cookie lines, and write accepted files atomically with owner-only permissions.
@@ -48,6 +49,8 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Replace `asyncio.get_event_loop()` with `asyncio.get_running_loop()`.
 - Remove banner and section comments from Python, JavaScript, CSS and HTML; reduce remaining comments to one line.
 - Replace the app, tray and installer icons and the sidebar logo with the Lucide `satellite-dish` glyph on a dark tile; the source is `electron/icons/icon.svg`.
+- Redesign the interface: one accent color, system fonts, larger text, a collapsible activity log and neutral file and history rows. Green and red now appear only for success and failure.
+- Update controls appear only when the engine can update itself; packaged builds hide them. `/health` reports `ytdlp` and `can_update`, and Settings shows an About card.
 - Rewrite README and DOCUMENTATION for the desktop app.
 
 ### Removed
@@ -62,6 +65,12 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 
 ### Fixed
 
+- YouTube downloads failed with "Only images are available" and "Requested format is not available". The engine forced the `web` client, which returns no formats, and never tried another when yt-dlp returned nothing. It now tries yt-dlp's default clients first and falls back to `mweb`, `android_vr` and `tv`.
+- A YouTube video link with an automatic Mix attached (`list=RD...`) queued hundreds of unrelated tracks; it now downloads the one video. Real playlist links are unchanged.
+- The playlist preview showed one track instead of the real count.
+- A failed download logged `[OK] Download complete: 0 file(s)` before the failure.
+- An error text containing a word like "both" was reported as a bot check.
+- The updater no longer shows a warning when no release is published yet.
 - The packaged app looked for `downlink-backend.exe` on every system; it now uses the right engine file per platform.
 - Conversions and merges failed on machines without ffmpeg because it was not bundled; the packaged engine now includes it.
 - Uploaded cookies were never used by the packaged app: they were written to the app data folder but read from beside the executable.

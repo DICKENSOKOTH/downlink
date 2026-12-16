@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import parse_qs, urlparse
 
 import requests
 import yt_dlp
@@ -40,7 +41,7 @@ VIDEO_DOMAINS = [
 VIDEO_PATH_HINTS = [".m3u8",".m3u","/stream","/watch","/video","/play"]
 
 # web clients first because a home IP does not need the PO-token clients
-YOUTUBE_CLIENTS = ["web", "web_creator", "mweb", "android", "ios"]
+YOUTUBE_CLIENTS: list[Optional[str]] = [None, "mweb", "android_vr", "tv"]
 
 TIKTOK_API_HOSTS = [
     "api22-normal-c-useast2a.tiktokv.com",
@@ -70,6 +71,8 @@ CHUNK_SIZE      = 65536
 REQUEST_TIMEOUT = 60
 PROBE_TIMEOUT   = 10
 PLAYLIST_MAX    = 9999
+NO_FORMATS_MESSAGE = "No video formats were found for this link."
+MIX_PREFIX      = "RD"
 
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -116,7 +119,7 @@ def _friendly_error(raw: str) -> str:
     r = raw.lower()
     if "ffmpeg" in r and ("not found" in r or "not installed" in r):
         return "ffmpeg was not found. Reinstall Downlink and try again."
-    if "sign in" in r or "bot" in r or "cookies" in r:
+    if "sign in" in r or re.search(r"\bbot\b", r) or "cookies" in r:
         return (
             "YouTube requires authentication. "
             "Upload your browser cookies in Settings and try again."
@@ -125,6 +128,8 @@ def _friendly_error(raw: str) -> str:
         return "YouTube is rate-limiting this IP. Wait a few minutes then try again."
     if "private video" in r or "private" in r:
         return "This video is private and cannot be downloaded."
+    if "no video formats" in r or "requested format" in r:
+        return "No downloadable formats were found for this video. Try again in a moment, or install the latest Downlink release."
     if "not available" in r or "unavailable" in r:
         return "This video is unavailable (deleted, region-locked, or age-restricted)."
     if "403" in r:
@@ -135,8 +140,6 @@ def _friendly_error(raw: str) -> str:
         return "This URL is not supported. Downlink supports YouTube, TikTok, Vimeo, and 1000+ other sites."
     if "timeout" in r or "socket" in r or "connection" in r:
         return "Connection timed out. Check your internet connection and try again."
-    if "no video formats" in r or "requested format" in r:
-        return "No downloadable formats found for this video."
     return raw
 
 
@@ -324,8 +327,21 @@ def build_tiktok_video_opts(
     return opts
 
 
-def _make_ea(client: str) -> dict:
-    return {"youtube": {"player_client": [client], "js_runtimes": ["nodejs"]}}
+def _make_ea(client: Optional[str]) -> dict:
+    return {"youtube": {"player_client": [client]}} if client else {}
+
+
+def _wants_single_video(url: str) -> bool:
+    """True for a YouTube video link that has no real playlist attached; auto-generated mixes (RD) are ignored."""
+    parts = urlparse(url)
+    host  = (parts.hostname or "").lower()
+    is_youtube = host == "youtube.com" or host.endswith(".youtube.com")
+    if host == "youtu.be":
+        names_video = bool(parts.path.strip("/"))
+    else:
+        names_video = is_youtube and parts.path == "/watch" and "v" in parse_qs(parts.query)
+    playlist_id = (parse_qs(parts.query).get("list") or [""])[0]
+    return names_video and (not playlist_id or playlist_id.startswith(MIX_PREFIX))
 
 
 def _record_output(d: dict, collected: list) -> None:
@@ -390,18 +406,19 @@ def download_youtube(
     log_hook: Optional[Callable] = None,
 ) -> dict:
     last_error = "Unknown error"
+    single_only = _wants_single_video(url)
 
     for client in YOUTUBE_CLIENTS:
         try:
             ea = _make_ea(client)
 
             if log_hook:
-                log_hook(f"Trying client: {client}")
+                log_hook(f"Trying client: {client or 'default'}")
 
             probe_opts = {
                 **_base_opts(None, log_hook),
                 "quiet":          True,
-                "noplaylist":     False,
+                "noplaylist":     single_only,
                 "playlistend":    1,
                 "extractor_args": ea,
             }
@@ -466,6 +483,7 @@ def download_youtube(
                     if mode == "audio" else
                     build_video_opts(quality_or_fmt, counting_hook, ea, folder, is_single, log_hook))
             opts["postprocessor_hooks"] = [pp_hook]
+            opts["noplaylist"] = single_only
 
             if log_hook:
                 log_hook(f"Starting download into {folder}/")
@@ -473,6 +491,9 @@ def download_youtube(
             start_ts = time.time()
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
+
+            if info is None:
+                raise RuntimeError(NO_FORMATS_MESSAGE)
 
             if not collected:
                 collected = _scan_new_files(start_ts)
@@ -485,7 +506,8 @@ def download_youtube(
                     collected = matched
 
             if log_hook:
-                log_hook(f"[OK] Download complete: {len(collected)} file(s)")
+                log_hook(f"[OK] Download complete: {len(collected)} file(s)" if collected
+                         else "[WARN] Finished, but no new files were written")
 
             return _playlist_result(info, mode, collected)
 
@@ -507,8 +529,7 @@ def download_tiktok(
     last_error = "Unknown error"
     for api_host in TIKTOK_API_HOSTS:
         try:
-            ea = {"tiktok": {"api_hostname": [api_host]},
-                  "youtube": {"js_runtimes": ["nodejs"]}}
+            ea = {"tiktok": {"api_hostname": [api_host]}}
             collected = []
             opts = (build_audio_opts(quality_or_fmt, progress_hook, ea, TIKTOK_FOLDER, True, log_hook)
                     if mode == "audio" else
@@ -535,7 +556,7 @@ def download_generic_video(
     progress_hook: Optional[Callable] = None,
     log_hook: Optional[Callable] = None,
 ) -> dict:
-    ea        = {"youtube": {"js_runtimes": ["nodejs"]}}
+    ea        = {}
     collected = []
     opts = (build_audio_opts(quality_or_fmt, progress_hook, ea, None, True, log_hook)
             if mode == "audio" else
@@ -596,9 +617,8 @@ def download_file(url: str, progress_hook: Optional[Callable] = None) -> dict:
 def preview_url(url: str) -> dict:
     opts = {
         "quiet":          True,
-        "noplaylist":     False,
         "playlistend":    1,
-        "extractor_args": {"youtube": {"player_client": ["web"], "js_runtimes": ["nodejs"]}},
+        "noplaylist":     _wants_single_video(url),
         **_engine_opts(),
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -612,7 +632,7 @@ def preview_url(url: str) -> dict:
         "duration":    info.get("duration"),
         "uploader":    info.get("uploader") or info.get("channel") or "",
         "is_playlist": bool(entries),
-        "count":       len(entries) if entries else 1,
+        "count":       (info.get("playlist_count") or len(entries)) if entries else 1,
         "url":         url,
     }
 

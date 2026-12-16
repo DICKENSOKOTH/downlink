@@ -134,6 +134,112 @@ class TestEngineOptions:
         assert dl.build_video_opts(quality, None)["merge_output_format"] == container
 
 
+class TestYoutubeLinks:
+    @pytest.mark.parametrize("url", [
+        "https://www.youtube.com/watch?v=abc",
+        "https://www.youtube.com/watch?v=abc&list=RDabc&start_radio=1",
+        "https://youtu.be/abc",
+        "https://youtu.be/abc?list=RDabc",
+    ])
+    def test_links_that_name_one_video_or_a_mix_download_only_that_video(self, url):
+        assert dl._wants_single_video(url) is True
+
+    @pytest.mark.parametrize("url", [
+        "https://www.youtube.com/playlist?list=PL1",
+        "https://www.youtube.com/watch?v=abc&list=PL1",
+        "https://youtu.be/abc?list=PL1",
+        "https://www.youtube.com/watch?v=abc&list=OLAK5uy_x",
+        "https://www.youtube.com/@channel/videos",
+        "https://youtu.be/",
+        "https://example.test/watch?v=abc",
+    ])
+    def test_real_playlists_and_other_links_are_not_forced_to_one_video(self, url):
+        assert dl._wants_single_video(url) is False
+
+    def test_the_default_client_is_tried_before_any_override(self):
+        assert dl.YOUTUBE_CLIENTS[0] is None
+        assert dl._make_ea(None) == {}
+        assert dl._make_ea("mweb") == {"youtube": {"player_client": ["mweb"]}}
+
+    def test_never_passes_a_js_runtime_as_an_extractor_argument(self):
+        assert all("js_runtimes" not in str(dl._make_ea(c)) for c in dl.YOUTUBE_CLIENTS)
+
+
+class FakeYoutubeDL:
+    attempts = []
+
+    def __init__(self, opts):
+        self.opts = opts
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def extract_info(self, url, download=True):
+        if not download:
+            return {"title": "T"}
+        client = self.opts.get("extractor_args", {}).get("youtube", {}).get("player_client")
+        FakeYoutubeDL.attempts.append(client)
+        return None if client is None else {"title": "T"}
+
+
+class TestYoutubeClientFallback:
+    def test_retries_with_the_next_client_when_one_finds_no_formats(self, monkeypatch):
+        FakeYoutubeDL.attempts = []
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+        logs = []
+        result = dl.download_youtube("https://youtu.be/abc", "video", "720p", None, logs.append)
+        assert result["status"] == "done"
+        assert FakeYoutubeDL.attempts == [None, ["mweb"]]
+        assert not any("[OK]" in line for line in logs)
+
+    def test_reports_a_clear_error_when_every_client_finds_nothing(self, monkeypatch):
+        class Empty(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                return {"title": "T"} if not download else None
+
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Empty)
+        with pytest.raises(Exception, match="No downloadable formats"):
+            dl.download_youtube("https://youtu.be/abc", "video", "720p")
+
+    def test_a_single_video_link_ignores_its_attached_mix(self, monkeypatch):
+        seen = []
+
+        class Spy(FakeYoutubeDL):
+            def __init__(self, opts):
+                seen.append(opts["noplaylist"])
+                super().__init__(opts)
+
+        FakeYoutubeDL.attempts = []
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Spy)
+        dl.download_youtube("https://www.youtube.com/watch?v=abc&list=RDabc", "video", "720p")
+        assert seen and all(seen)
+
+
+class TestPreview:
+    def test_reports_the_full_playlist_size_not_the_one_entry_fetched(self, monkeypatch):
+        class Playlist(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                return {"title": "P", "entries": [{"id": "a"}], "playlist_count": 13}
+
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Playlist)
+        info = dl.preview_url("https://www.youtube.com/playlist?list=PL1")
+        assert info["is_playlist"] is True
+        assert info["count"] == 13
+
+    def test_reports_one_item_for_a_single_video(self, monkeypatch):
+        class Single(FakeYoutubeDL):
+            def extract_info(self, url, download=True):
+                return {"title": "V", "duration": 61}
+
+        monkeypatch.setattr(dl.yt_dlp, "YoutubeDL", Single)
+        info = dl.preview_url("https://youtu.be/abc")
+        assert info["is_playlist"] is False
+        assert info["count"] == 1
+
+
 class TestFfmpegLookup:
     def test_prefers_the_bundled_binary_over_path(self, monkeypatch):
         import imageio_ffmpeg
@@ -169,9 +275,13 @@ class TestFriendlyErrors:
         ("Private video", "private"),
         ("Unsupported URL: x", "not supported"),
         ("ffmpeg not found", "ffmpeg"),
+        ("Requested format is not available", "formats"),
     ])
     def test_translates_known_errors(self, raw, needle):
         assert needle in dl._friendly_error(raw).lower()
+
+    def test_words_that_merely_contain_bot_are_not_treated_as_a_bot_check(self):
+        assert "authentication" not in dl._friendly_error("both streams ended early")
 
     def test_passes_unknown_errors_through(self):
         assert dl._friendly_error("something odd") == "something odd"

@@ -114,7 +114,13 @@ function setupAutoUpdater() {
     send({ event: "downloaded", version: info.version });
     rebuildTrayMenu(true);
   });
-  autoUpdater.on("error", (err) => send({ event: "error", message: err.message }));
+  autoUpdater.on("error", (err) => {
+    if (err.message.includes("No published versions")) {
+      console.log("[INFO] updater: no published release yet");
+      return;
+    }
+    send({ event: "error", message: err.message });
+  });
   if (app.isPackaged) {
     setTimeout(() => autoUpdater.checkForUpdates(), UPDATE_FIRST_CHECK_MS);
     setInterval(() => autoUpdater.checkForUpdates(), UPDATE_INTERVAL_MS);

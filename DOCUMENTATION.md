@@ -24,7 +24,8 @@ Layers: the UI only displays and sends requests; the engine validates every inpu
 2. The engine validates them, creates one job per link and returns the job ids.
 3. A worker thread runs `downloader.download`, which picks a route:
    - direct file: streamed with `requests` into the downloads folder
-   - YouTube: tries each client in `YOUTUBE_CLIENTS` until one works
+   - YouTube: tries yt-dlp's default clients first, then each override in `YOUTUBE_CLIENTS`, moving on when a try returns no formats
+   - YouTube links: a video link (including one with an automatic Mix) downloads that video only; a link with a real playlist (`list=PL...`) or a playlist page downloads every track
    - TikTok: tries each API host in `TIKTOK_API_HOSTS`
    - other sites: yt-dlp with its default extractors
 4. yt-dlp writes to the downloads folder and runs ffmpeg for conversion, merging and remuxing.
@@ -59,7 +60,7 @@ Every endpoint needs the token cookie `downlink_token`; without it the engine re
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/health` | `{"status": "ok", "version": "<version>"}` |
+| GET | `/health` | `{"status": "ok", "version": "<app version>", "ytdlp": "<yt-dlp version>", "can_update": <bool>}`; `can_update` is false in packaged builds |
 | GET | `/storage` | Files in the downloads folder with sizes, disk usage and the folder path |
 | DELETE | `/files/{path}` | Delete one file; removes its folder when empty |
 | GET | `/preview?url=` | Title, thumbnail, duration, uploader and track count for a link |
@@ -117,5 +118,4 @@ See [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md). In
 
 - yt-dlp is bundled in packaged builds and cannot be updated from the app; ship a new release to update it.
 - yt-dlp needs a JavaScript runtime for YouTube. Electron starts the engine with `ELECTRON_RUN_AS_NODE=1` and passes its own executable in `DOWNLINK_JS_RUNTIME`, so no Node.js install is needed. The solver scripts come from the bundled `yt-dlp-ejs` package, not from the network.
-- The UI loads its fonts from Google Fonts and shows a fallback font offline.
 - History is kept in the app's local storage and is not shared between devices.
