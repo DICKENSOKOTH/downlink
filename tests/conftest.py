@@ -17,6 +17,7 @@ os.environ.update({
     "DOWNLINK_DATA_DIR": os.path.join(_base, "data"),
 })
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 

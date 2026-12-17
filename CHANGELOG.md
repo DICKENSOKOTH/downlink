@@ -31,7 +31,9 @@ The hosted web app is replaced by a desktop app: an Electron shell that runs a l
 - Link preview as soon as a link is pasted, and a paste shortcut: Ctrl+V anywhere on the Downloads page fills the link field.
 - `X-Request-ID` on every engine response, shown in error messages.
 - Optional support link: set `supportUrl` (an https address) in `electron/app-config.json` to show a Buy me a coffee button. It opens the page in the system browser; Downlink never handles payments. See `docs/adr/0002-support-link.md`.
-- `tests/` with 146 pytest tests covering the token gate, validation, job states, cancellation, request ids, path containment, cookie upload, the yt-dlp update guard and the download helpers.
+- Weekly workflow that pins the newest stable yt-dlp, raises the patch version, tests, tags and starts a release, so installed apps receive yt-dlp updates through the auto-updater. yt-dlp is now pinned in `backend/requirements.txt`. See `docs/adr/0003-automatic-ytdlp-releases.md`.
+- Smoke test in the release workflow: the built engine must start, answer `/health` only with the token, report its yt-dlp version and use its own ffmpeg.
+- `tests/` with 217 pytest tests covering the token gate, validation, job states, cancellation, request ids, path containment, cookie upload, the yt-dlp update guard, the weekly version bump, the smoke test checks and the download helpers.
 - `CHANGELOG.md`.
 
 ### Changed

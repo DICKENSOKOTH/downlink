@@ -42,11 +42,20 @@ After a build, start the app and open the activity log: the line `engine ready` 
 
 ## Build on GitHub (no Windows machine needed)
 
-Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows and a Linux runner. Each runs the tests, builds the engine and the installer, and attaches the installer and the update manifest to the GitHub release. Starting it by hand from the Actions tab builds the same files without publishing and keeps them as run artifacts.
+Pushing a tag such as `v2.0.0` runs `.github/workflows/release.yml` on a Windows and a Linux runner. Each runs the tests, builds the engine, starts it as a smoke test (`scripts/smoke_engine.py`: token required, ffmpeg bundled, yt-dlp version reported), builds the installer and attaches the installer and the update manifest to a draft release. When every platform succeeded, a final job publishes the release. Starting it by hand from the Actions tab builds the same files without publishing and keeps them as run artifacts.
+
+## Automatic yt-dlp releases
+
+yt-dlp is pinned in `backend/requirements.txt`. `.github/workflows/update-ytdlp.yml` runs every Monday (and on demand). If the package index has a newer stable yt-dlp, `scripts/bump_ytdlp.py` pins it, raises the patch version and adds a changelog entry. The workflow then runs the tests, commits to `main` as the GitHub Actions bot, tags `vX.Y.Z` and starts `release.yml` on that tag. Installed apps pick the release up through the auto-updater.
+
+- The bot pushes to `main`, so do not enable branch protection that blocks it.
+- The smoke test cannot test downloads: GitHub runners use datacenter addresses that YouTube blocks.
+- To stop automatic releases, disable the workflow in the Actions tab.
+- Decision and threat model: `docs/adr/0003-automatic-ytdlp-releases.md`.
 
 ## Auto-updates
 
-`package.json` sets `build.publish` to a GitHub repository. Create that repository, then push a release tag; electron-builder writes the update manifest.
+`package.json` sets `build.publish` to a GitHub repository. The repository's releases must be public, because installed apps read them without signing in. Push a release tag; electron-builder writes the update manifest.
 
 ## App icons
 

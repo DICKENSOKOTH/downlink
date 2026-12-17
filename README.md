@@ -36,7 +36,7 @@ Downlink updates itself: when a new version is out, a bar appears at the top wit
 | **History** | Your recent downloads stay in the list, exportable as CSV or JSON. |
 | **Notifications and tray** | Optional desktop notification when a download ends (switch in Settings). Closing the window keeps Downlink in the tray. |
 | **Themes** | System, light or dark, set in Settings. |
-| **Site support** | yt-dlp and ffmpeg ship inside the app. New releases bring yt-dlp updates when a site changes. |
+| **Site support** | yt-dlp and ffmpeg ship inside the app. A new yt-dlp is pinned and released automatically every week it changes, and installed apps update themselves. |
 
 Downloads run in parallel, up to five at a time.
 

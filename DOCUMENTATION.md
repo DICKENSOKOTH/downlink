@@ -122,6 +122,6 @@ See [docs/adr/0001-local-only-engine.md](docs/adr/0001-local-only-engine.md). In
 
 ## Known limitations
 
-- yt-dlp is bundled in packaged builds and cannot be updated from the app; ship a new release to update it.
+- yt-dlp is bundled in packaged builds and cannot be updated from the app. A weekly workflow releases a new version when yt-dlp changes, and the auto-updater delivers it.
 - yt-dlp needs a JavaScript runtime for YouTube. Electron starts the engine with `ELECTRON_RUN_AS_NODE=1` and passes its own executable in `DOWNLINK_JS_RUNTIME`, so no Node.js install is needed. The solver scripts come from the bundled `yt-dlp-ejs` package, not from the network.
 - History is kept in the app's local storage and is not shared between devices.
